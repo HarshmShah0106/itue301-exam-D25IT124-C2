@@ -353,3 +353,20 @@ If MediSlot runs three backend instances behind a load balancer, each instance's
 - **Data-Driven Analytics & Booking Stepper (`AppointmentAnalytics.jsx`, `BookAppointmentPage.jsx`, `MyAppointmentsPage.jsx`):**
   - Real-data status distribution donut chart and in-person/video mode mix bars, 4-step interactive booking progress stepper, and lightweight manual + tab-focus + 30s visible-tab status synchronization.
 - **Verification:** **11 / 11** Enhancement 1 API checks passed and `npm run build` passed (`DoctorPanel-BQBov_jN.js` lazy-loaded at `10.62 kB`).
+
+---
+
+## Phases 1–9 – Advanced Feature Expansion, Gemini AI & Production Readiness
+
+### Implemented Capabilities
+- **Phase 1 (Appointment Management):** Live slot availability (`GET /api/v1/doctors/:id/slots?date=YYYY-MM-DD`) with Available/Selected/Booked/Expired/Unavailable states, appointment rescheduling (`PATCH /api/v1/appointments/:id/reschedule`) preserving `appointmentNo` & fee, lazy-loaded monthly `AppointmentCalendar`, and doctor discovery filters.
+- **Phase 2 (Real-Time & Notifications):** Authenticated Socket.IO (`backend/config/socket.js`, `SocketContext.jsx`), persistent `Notification` model & `NotificationBell`, live connection indicator (`connected` / `reconnecting` / `offline`), and `GET /api/v1/appointments/:id/waiting-room` virtual waiting room.
+- **Phase 3 (Digital Pass & QR Check-In):** `pdfkit` + `qrcode` downloadable PDF pass (`GET /api/v1/appointments/:id/pass`) with opaque single-use SHA-256-hashed QR token, and doctor QR verification (`POST /api/v1/appointments/verify-qr`) with atomic check-in & replay prevention.
+- **Phase 4 (Administration & Analytics):** Lazy-loaded `AdminPanel` (`/admin`), MongoDB aggregation analytics, doctor/patient/appointment management, CSV export with formula-injection protection, and audit logging (`SecurityEvent`).
+- **Phase 5 (Account Security):** Optional TOTP MFA (`otplib`, AES-256-GCM encrypted secrets, SHA-256 one-time recovery codes, replay protection), `Session` registry with individual/bulk revocation, login activity history, and suspicious-login detection.
+- **Phase 6 (Gemini AI):** Backend-only `@google/genai` integration (`/api/v1/ai/*`) with rate limiting, daily cap, prompt-injection & privacy controls, and graceful `"AI assistant is currently unavailable."` fallback when `GEMINI_API_KEY` is blank. See [`AI_INTEGRATION.md`](AI_INTEGRATION.md).
+- **Phase 7 (DevSecOps):** `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`, Swagger/OpenAPI at `/api/docs`, health check at `GET /api/v1/health`, and `node --test` unit tests (`backend/tests/medislot.test.js`).
+- **Phase 8 (UI & PWA):** Light/Dark/System theme toggle, installable PWA (`manifest.json` + static-only `sw.js`), `SettingsPage` (`/settings`), `Ctrl+K` `CommandPalette`, and English/Hindi/Gujarati (`ThemeLanguageContext.jsx`) labels.
+
+### Security & Verification Docs
+- [`SECURITY.md`](SECURITY.md) · [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) · [`AI_INTEGRATION.md`](AI_INTEGRATION.md)
