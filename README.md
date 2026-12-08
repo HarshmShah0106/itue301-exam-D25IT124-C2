@@ -184,7 +184,30 @@ CLIENT_URL=http://localhost:5173
 
 ### Authentication & Authorization
 
-- Passwords are hashed with **bcrypt** (10 salt rounds) and stored with `select: false` on `User`.
+- **3-Round Password Salting + Bcrypt (`backend/utils/passwordHash.js`)**: Before hashing with **bcrypt** (10 cost rounds), `hashPassword()` generates 3 independent 16-byte random cryptographic salts (`crypto.randomBytes(16)`) and applies 3 sequential HMAC-SHA256 salting rounds, storing `3salt$<salt1>$<salt2>$<salt3>$<bcryptHash>` with `select: false` on `User` so that no two stored password hashes in MongoDB are ever identical. `verifyPassword()` replays the 3 salting rounds and verifies via `bcrypt.compare()` (with fallback support for existing `$2b$` hashes).
+
+```text
+Registration / Seed (hashPassword)
+────────────────────────────────────────────────────────────────────────────────
+plainPassword
+   │
+   ├─► [Round 1] HMAC-SHA256(salt1, plainPassword) ──► digest1   (salt1 = 16 random bytes)
+   ├─► [Round 2] HMAC-SHA256(salt2, digest1)       ──► digest2   (salt2 = 16 random bytes)
+   ├─► [Round 3] HMAC-SHA256(salt3, digest2)       ──► digest3   (salt3 = 16 random bytes)
+   └─► [Bcrypt]  bcrypt.hash(digest3, 10 rounds)   ──► bcryptHash
+                                                          │
+   Stored in MongoDB (User.password):                     ▼
+   "3salt$<salt1>$<salt2>$<salt3>$<bcryptHash>"
+
+Login Verification (verifyPassword)
+────────────────────────────────────────────────────────────────────────────────
+storedHash ──► split into [salt1, salt2, salt3] + bcryptHash
+candidatePassword ──► replay Round 1 ─► Round 2 ─► Round 3 ──► digest3
+                                                                  │
+                      bcrypt.compare(digest3, bcryptHash) ◄───────┘
+                         └─► true (200 JWT) / false (401 Unauthorized)
+```
+
 - `POST /api/v1/auth/login` signs an **HS256 JWT** with payload `{ id, role }` and `expiresIn: "1h"`.
 - `authGuard` verifies `Authorization: Bearer <token>` and attaches `req.user = { id, role }` (`401` on missing/invalid/expired tokens).
 - `authorize(...roles)` enforces role-based access control (`403` when authenticated user's role is not permitted).
