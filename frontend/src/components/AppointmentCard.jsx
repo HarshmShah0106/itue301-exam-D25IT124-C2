@@ -1,4 +1,12 @@
-import { Building2, Calendar, Clock, Video, XCircle } from "lucide-react";
+import {
+  Building2,
+  Calendar,
+  Clock,
+  Eye,
+  Video,
+  XCircle,
+} from "lucide-react";
+import AppointmentTimeline from "./AppointmentTimeline";
 
 // Object-based status colour map as required
 const STATUS_CONFIG = {
@@ -56,12 +64,15 @@ function getDoctorInitials(doctorName) {
 export default function AppointmentCard({
   appointmentNo,
   doctorName,
+  specialization,
   date,
   timeSlot,
   visitType,
   status,
   fee,
+  statusHistory = [],
   onCancel,
+  onViewDetails,
 }) {
   const statusInfo = STATUS_CONFIG[status] || {
     label: status,
@@ -79,7 +90,10 @@ export default function AppointmentCard({
           </div>
           <div>
             <h3 className="appointment-doctor-name">{doctorName}</h3>
-            <span className="appointment-no">#{appointmentNo}</span>
+            <span className="appointment-no">
+              #{appointmentNo}
+              {specialization ? ` · ${specialization}` : ""}
+            </span>
           </div>
         </div>
 
@@ -87,6 +101,13 @@ export default function AppointmentCard({
           {statusInfo.label}
         </span>
       </div>
+
+      {/* Compact visual lifecycle timeline */}
+      <AppointmentTimeline
+        status={status}
+        statusHistory={statusHistory}
+        compact
+      />
 
       <div className="appointment-meta-grid">
         <div className="appointment-meta-item">
@@ -118,16 +139,29 @@ export default function AppointmentCard({
           <span className="fee-value">₹{fee}</span>
         </div>
 
-        {canCancel && (
-          <button
-            type="button"
-            className="btn-cancel-appointment"
-            onClick={() => onCancel(appointmentNo)}
-          >
-            <XCircle size={16} />
-            <span>Cancel</span>
-          </button>
-        )}
+        <div className="appointment-card-actions">
+          {onViewDetails && (
+            <button
+              type="button"
+              className="btn-outline-sm"
+              onClick={onViewDetails}
+            >
+              <Eye size={15} />
+              <span>View Details</span>
+            </button>
+          )}
+
+          {canCancel && (
+            <button
+              type="button"
+              className="btn-cancel-appointment"
+              onClick={() => onCancel(appointmentNo)}
+            >
+              <XCircle size={16} />
+              <span>Cancel</span>
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );

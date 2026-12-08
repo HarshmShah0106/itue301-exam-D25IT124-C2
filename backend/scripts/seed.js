@@ -50,11 +50,11 @@ async function seed() {
   // Seed doctor login account idempotently without deleting existing patient data
   const doctorEmail = process.env.SEED_DOCTOR_EMAIL || "doctor@medislot.in";
   const doctorPassword = process.env.SEED_DOCTOR_PASSWORD || "doctor123";
-  const existingDoctorUser = await User.findOne({ email: doctorEmail });
+  let doctorUser = await User.findOne({ email: doctorEmail });
 
-  if (!existingDoctorUser) {
+  if (!doctorUser) {
     const hashedPassword = await hashPassword(doctorPassword);
-    await User.create({
+    doctorUser = await User.create({
       name: "Dr. Aarav Mehta",
       email: doctorEmail,
       password: hashedPassword,
@@ -85,14 +85,24 @@ async function seed() {
     console.log(`Patient account already exists: ${patientEmail}`);
   }
 
-  // Seed doctors idempotently by name
+  // Seed doctors idempotently by name and link Dr. Aarav Mehta to doctorUser
   for (const doc of SAMPLE_DOCTORS) {
     const exists = await Doctor.findOne({ name: doc.name });
+    const shouldLinkUser = doc.name === "Dr. Aarav Mehta" && doctorUser;
     if (!exists) {
-      await Doctor.create(doc);
+      await Doctor.create({
+        ...doc,
+        ...(shouldLinkUser ? { userId: doctorUser._id } : {}),
+      });
       console.log(`Seeded doctor record: ${doc.name}`);
     } else {
-      console.log(`Doctor record already exists: ${doc.name}`);
+      if (shouldLinkUser && !exists.userId) {
+        exists.userId = doctorUser._id;
+        await exists.save();
+        console.log(`Linked doctor record to account: ${doc.name}`);
+      } else {
+        console.log(`Doctor record already exists: ${doc.name}`);
+      }
     }
   }
 

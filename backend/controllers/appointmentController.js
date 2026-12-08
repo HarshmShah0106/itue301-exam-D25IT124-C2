@@ -50,7 +50,9 @@ async function bookAppointment(req, res, next) {
         ? Math.round(doctor.consultationFee * 0.8)
         : doctor.consultationFee;
 
-    // Step 6 & 7: Generate unique MS* appointmentNo and save (retry once on rare MS* collision)
+    const now = new Date();
+
+    // Step 6 & 7: Generate unique MS* appointmentNo and save with initial statusHistory
     let appointment;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -63,6 +65,13 @@ async function bookAppointment(req, res, next) {
           visitType,
           fee,
           status: "booked",
+          statusHistory: [
+            {
+              status: "booked",
+              timestamp: now,
+              changedBy: patientId,
+            },
+          ],
         });
         break;
       } catch (createErr) {
@@ -76,9 +85,9 @@ async function bookAppointment(req, res, next) {
       }
     }
 
-    const populatedAppointment = await Appointment.findById(
-      appointment._id
-    ).populate("doctorId", "name specialization");
+    const populatedAppointment = await Appointment.findById(appointment._id)
+      .select("-statusHistory.changedBy")
+      .populate("doctorId", "name specialization");
 
     // Emit non-blocking event only after successful persistence
     appointmentEvents.emit("appointment-booked", {
@@ -102,6 +111,35 @@ async function getMyAppointments(req, res, next) {
   try {
     const appointments = await Appointment.find({ patientId: req.user.id })
       .sort({ date: -1 })
+      .select("-statusHistory.changedBy")
+      .populate("doctorId", "name specialization");
+
+    return res.status(200).json({
+      success: true,
+      data: appointments,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// Supplementary authenticated endpoint for the DoctorPanel workflow
+async function getDoctorAppointments(req, res, next) {
+  try {
+    const doctorProfile = await Doctor.findOne({ userId: req.user.id });
+    if (!doctorProfile) {
+      return res.status(200).json({
+        success: true,
+        data: [],
+      });
+    }
+
+    const appointments = await Appointment.find({
+      doctorId: doctorProfile._id,
+    })
+      .sort({ date: -1, timeSlot: 1 })
+      .select("-statusHistory.changedBy")
+      .populate("patientId", "name phone")
       .populate("doctorId", "name specialization");
 
     return res.status(200).json({
@@ -146,12 +184,23 @@ async function cancelAppointment(req, res, next) {
       });
     }
 
-    // Atomic conditional update to avoid overwriting a simultaneous status change
+    // Atomic conditional update + statusHistory append
     const updatedAppointment = await Appointment.findOneAndUpdate(
       { _id: id, patientId: req.user.id, status: "booked" },
-      { $set: { status: "cancelled" } },
+      {
+        $set: { status: "cancelled" },
+        $push: {
+          statusHistory: {
+            status: "cancelled",
+            timestamp: new Date(),
+            changedBy: req.user.id,
+          },
+        },
+      },
       { new: true, runValidators: true }
-    ).populate("doctorId", "name specialization");
+    )
+      .select("-statusHistory.changedBy")
+      .populate("doctorId", "name specialization");
 
     if (!updatedAppointment) {
       return res.status(400).json({
@@ -197,6 +246,19 @@ async function updateAppointmentStatus(req, res, next) {
       });
     }
 
+    // Ensure doctor can manage only appointments assigned to their own doctor profile
+    const doctorProfile = await Doctor.findOne({ userId: req.user.id });
+    if (
+      doctorProfile &&
+      appointment.doctorId.toString() !== doctorProfile._id.toString()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "You can only update appointments assigned to your own doctor profile.",
+      });
+    }
+
     if (NEXT_STATUS[appointment.status] !== requestedStatus) {
       return res.status(400).json({
         success: false,
@@ -204,12 +266,24 @@ async function updateAppointmentStatus(req, res, next) {
       });
     }
 
-    // Atomic conditional update based on expected current status
+    // Atomic conditional update + statusHistory append
     const updatedAppointment = await Appointment.findOneAndUpdate(
       { _id: id, status: appointment.status },
-      { $set: { status: requestedStatus } },
+      {
+        $set: { status: requestedStatus },
+        $push: {
+          statusHistory: {
+            status: requestedStatus,
+            timestamp: new Date(),
+            changedBy: req.user.id,
+          },
+        },
+      },
       { new: true, runValidators: true }
-    ).populate("doctorId", "name specialization");
+    )
+      .select("-statusHistory.changedBy")
+      .populate("patientId", "name phone")
+      .populate("doctorId", "name specialization");
 
     if (!updatedAppointment) {
       return res.status(400).json({
@@ -231,6 +305,7 @@ async function updateAppointmentStatus(req, res, next) {
 module.exports = {
   bookAppointment,
   getMyAppointments,
+  getDoctorAppointments,
   cancelAppointment,
   updateAppointmentStatus,
 };

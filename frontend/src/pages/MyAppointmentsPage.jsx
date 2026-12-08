@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  Activity,
   AlertCircle,
   Calendar,
   CalendarCheck,
   CalendarPlus,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardList,
   Filter,
   Loader2,
@@ -14,7 +16,9 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import AppointmentAnalytics from "../components/AppointmentAnalytics";
 import AppointmentCard from "../components/AppointmentCard";
+import AppointmentDetailsModal from "../components/AppointmentDetailsModal";
 import { useAuth } from "../context/AuthContext";
 import { apiGet, apiPatch } from "../services/api";
 
@@ -47,13 +51,15 @@ export default function MyAppointmentsPage() {
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [syncing, setSyncing] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState("All");
   const [visitTypeFilter, setVisitTypeFilter] = useState("All");
   const [retryCount, setRetryCount] = useState(0);
 
-  // Cancellation modal & feedback states
+  // Cancellation modal, details modal & feedback states
   const [appointmentToCancel, setAppointmentToCancel] = useState(null);
+  const [selectedAppointment, setSelectedAppointment] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -63,6 +69,7 @@ export default function MyAppointmentsPage() {
     navigate("/", { replace: true });
   }, [logout, navigate]);
 
+  // Initial fetch
   useEffect(() => {
     if (!token) {
       handleUnauthorized();
@@ -107,6 +114,42 @@ export default function MyAppointmentsPage() {
       controller.abort();
     };
   }, [token, retryCount, handleUnauthorized]);
+
+  // Lightweight background sync: manual refresh, tab focus, and controlled 30s polling while visible
+  const syncAppointments = useCallback(async () => {
+    if (!token || document.visibilityState !== "visible") return;
+    setSyncing(true);
+    try {
+      const result = await apiGet("/appointments/my", { token });
+      if (Array.isArray(result?.data)) {
+        setAppointments(result.data);
+      }
+    } catch (err) {
+      if (err?.status === 401) {
+        handleUnauthorized();
+      }
+    } finally {
+      setSyncing(false);
+    }
+  }, [token, handleUnauthorized]);
+
+  useEffect(() => {
+    function handleVisibilityOrFocus() {
+      if (document.visibilityState === "visible") {
+        syncAppointments();
+      }
+    }
+
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    const intervalId = window.setInterval(syncAppointments, 30000);
+
+    return () => {
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [syncAppointments]);
 
   // Auto-dismiss toast after 4 seconds
   useEffect(() => {
@@ -192,7 +235,15 @@ export default function MyAppointmentsPage() {
   }
 
   const totalCount = appointments.length;
-  const bookedCount = appointments.filter((a) => a.status === "booked").length;
+  const upcomingCount = appointments.filter(
+    (a) => a.status === "booked"
+  ).length;
+  const checkedInCount = appointments.filter(
+    (a) => a.status === "checked-in"
+  ).length;
+  const inConsultationCount = appointments.filter(
+    (a) => a.status === "in-consultation"
+  ).length;
   const completedCount = appointments.filter(
     (a) => a.status === "completed"
   ).length;
@@ -233,26 +284,38 @@ export default function MyAppointmentsPage() {
         <div>
           <h1 className="page-title">Welcome back, {user?.name}</h1>
           <p className="page-subtitle">
-            Manage your upcoming clinic visits, video consultations, and past
-            appointment history.
+            Track your live appointment lifecycle, manage upcoming visits, and
+            review consultation history.
           </p>
         </div>
 
-        <Link to="/book" className="btn-primary">
-          <CalendarPlus size={18} />
-          <span>Book New Appointment</span>
-        </Link>
+        <div className="header-actions-group">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={syncAppointments}
+            disabled={loading || syncing}
+          >
+            <RefreshCw size={16} className={syncing ? "spin" : ""} />
+            <span>{syncing ? "Syncing…" : "Refresh"}</span>
+          </button>
+
+          <Link to="/book" className="btn-primary">
+            <CalendarPlus size={18} />
+            <span>Book New Appointment</span>
+          </Link>
+        </div>
       </div>
 
-      {/* Summary metric cards */}
-      <section className="stats-grid" aria-label="Appointment summary">
+      {/* Data-driven Summary Metric Cards */}
+      <section className="stats-grid-6" aria-label="Appointment summary">
         <div className="stat-card">
           <div className="stat-icon stat-icon-navy">
             <ClipboardList size={20} />
           </div>
           <div>
             <div className="stat-value">{totalCount}</div>
-            <div className="stat-label">Total Appointments</div>
+            <div className="stat-label">Total</div>
           </div>
         </div>
 
@@ -261,8 +324,28 @@ export default function MyAppointmentsPage() {
             <CalendarCheck size={20} />
           </div>
           <div>
-            <div className="stat-value">{bookedCount}</div>
-            <div className="stat-label">Booked</div>
+            <div className="stat-value">{upcomingCount}</div>
+            <div className="stat-label">Upcoming</div>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-teal">
+            <ClipboardCheck size={20} />
+          </div>
+          <div>
+            <div className="stat-value">{checkedInCount}</div>
+            <div className="stat-label">Checked In</div>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon stat-icon-orange">
+            <Activity size={20} />
+          </div>
+          <div>
+            <div className="stat-value">{inConsultationCount}</div>
+            <div className="stat-label">Active</div>
           </div>
         </div>
 
@@ -287,7 +370,12 @@ export default function MyAppointmentsPage() {
         </div>
       </section>
 
-      {/* Filter toolbar (shown when not loading and no fatal error) */}
+      {/* Visual Analytics */}
+      {!loading && !error && appointments.length > 0 && (
+        <AppointmentAnalytics appointments={appointments} />
+      )}
+
+      {/* Filter toolbar */}
       {!loading && !error && appointments.length > 0 && (
         <section className="filter-toolbar" aria-label="Filter appointments">
           <div className="filter-toolbar-left">
@@ -442,16 +530,25 @@ export default function MyAppointmentsPage() {
               key={appointment._id}
               appointmentNo={appointment.appointmentNo}
               doctorName={appointment.doctorId?.name || "Assigned Specialist"}
+              specialization={appointment.doctorId?.specialization}
               date={appointment.date}
               timeSlot={appointment.timeSlot}
               visitType={appointment.visitType}
               status={appointment.status}
               fee={appointment.fee}
+              statusHistory={appointment.statusHistory}
               onCancel={handleRequestCancel}
+              onViewDetails={() => setSelectedAppointment(appointment)}
             />
           ))}
         </section>
       )}
+
+      {/* Appointment Details Modal */}
+      <AppointmentDetailsModal
+        appointment={selectedAppointment}
+        onClose={() => setSelectedAppointment(null)}
+      />
 
       {/* Cancellation Confirmation Modal */}
       {appointmentToCancel && (

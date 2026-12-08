@@ -336,3 +336,20 @@ If MediSlot runs three backend instances behind a load balancer, each instance's
 - **Frontend Production Build (`npm run build`):** Passed (`DoctorPanel-CBvcCRup.js` remains lazy-loaded at `7.69 kB` | `2.36 kB` gzipped).
 - **Postman Collection:** Extended [`MediSlot.postman_collection.json`](MediSlot.postman_collection.json) with folder **Task 5 – Caching and Events**.
 - **Remaining Limitation:** Graphical Postman and Chrome DevTools screenshots were not captured automatically because Chrome remote debugging was not enabled; capture them manually into `screenshots/task5/` if required for the PDF report (`D25IT124_SetB_Report.pdf`).
+
+---
+
+## Additional Features – Visual Appointment Lifecycle & Interactive Status Tracking
+
+- **Visual Appointment Lifecycle (`frontend/src/components/AppointmentTimeline.jsx`):**
+  - Renders `Booked → Checked In → In Consultation → Completed` with Lucide icons (`CalendarCheck`, `ClipboardCheck`, `Stethoscope`, `CircleCheck`), completed checkmarks, current-stage pulse animation (respecting `prefers-reduced-motion`), and a separate `Cancelled` (`CircleX`) terminal branch from `Booked`.
+  - Horizontal on desktop/tablet and vertical on compact mobile screens.
+- **Appointment Details Modal (`frontend/src/components/AppointmentDetailsModal.jsx`):**
+  - Accessible via **View Details** on `AppointmentCard` and `DoctorPanel`, displaying the expanded lifecycle timeline, server-recorded status history timestamps (handling legacy records without history gracefully), fee breakdown, and stage-specific patient instructions.
+- **Persisted Status History (`backend/models/Appointment.js`, `backend/controllers/appointmentController.js`):**
+  - Atomically records `{ status, timestamp, changedBy }` on booking, check-in, consultation start, completion, and cancellation using server-generated timestamps while stripping `changedBy` from patient-facing responses.
+- **Doctor Kanban Workflow & Profile Ownership (`frontend/src/pages/DoctorPanel.jsx`, `GET /api/v1/appointments/doctor`):**
+  - Lazy-loaded `DoctorPanel` with desktop 5-column Kanban and mobile tab workflow, contextual action buttons (`Check In`, `Start Consultation`, `Complete Consultation`, `View Details`), and backend profile-ownership enforcement (`403` if a doctor attempts to update another doctor's appointment).
+- **Data-Driven Analytics & Booking Stepper (`AppointmentAnalytics.jsx`, `BookAppointmentPage.jsx`, `MyAppointmentsPage.jsx`):**
+  - Real-data status distribution donut chart and in-person/video mode mix bars, 4-step interactive booking progress stepper, and lightweight manual + tab-focus + 30s visible-tab status synchronization.
+- **Verification:** **11 / 11** Enhancement 1 API checks passed and `npm run build` passed (`DoctorPanel-BQBov_jN.js` lazy-loaded at `10.62 kB`).

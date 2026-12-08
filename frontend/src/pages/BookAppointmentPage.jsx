@@ -127,6 +127,30 @@ export default function BookAppointmentPage() {
     selectedDoctor && appointmentDate && timeSlot && visitType
   );
 
+  // 4-step progress stepper state derived from controlled form inputs
+  const step1Done = Boolean(selectedDoctor);
+  const step2Done = Boolean(appointmentDate && timeSlot);
+  const step3Done = Boolean(step1Done && step2Done && visitType);
+  const currentStep = !step1Done
+    ? 1
+    : !step2Done
+    ? 2
+    : !confirmedBooking
+    ? 4
+    : 4;
+
+  const bookingSteps = [
+    { num: 1, label: "Select Doctor", done: step1Done, targetId: "step-doctor" },
+    { num: 2, label: "Choose Date and Time", done: step2Done, targetId: "step-schedule" },
+    { num: 3, label: "Select Consultation Type", done: step3Done, targetId: "step-visit" },
+    { num: 4, label: "Review and Confirm", done: Boolean(confirmedBooking), targetId: "step-review" },
+  ];
+
+  function scrollToSection(id) {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   async function handleConfirmBooking(event) {
     event.preventDefault();
     if (!isFormComplete || submitting) return;
@@ -189,6 +213,34 @@ export default function BookAppointmentPage() {
         </div>
       </div>
 
+      {/* 4-Step Visual Booking Progress Stepper */}
+      <nav className="booking-stepper" aria-label="Booking progress">
+        {bookingSteps.map((step) => {
+          const isCurrent = !step.done && currentStep === step.num;
+          return (
+            <button
+              key={step.num}
+              type="button"
+              onClick={() => scrollToSection(step.targetId)}
+              className={`stepper-item ${
+                step.done
+                  ? "stepper-done"
+                  : isCurrent
+                  ? "stepper-current"
+                  : "stepper-pending"
+              }`}
+            >
+              <span className="stepper-badge">
+                {step.done ? <CheckCircle2 size={15} /> : step.num}
+              </span>
+              <span className="stepper-label">
+                Step {step.num}: {step.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
       {submitError && (
         <div className="form-error-banner" role="alert">
           <AlertCircle size={18} />
@@ -200,7 +252,7 @@ export default function BookAppointmentPage() {
         {/* Left column: form controls */}
         <div className="booking-form-column">
           {/* 1. Doctor Selection */}
-          <section className="section-card">
+          <section id="step-doctor" className="section-card">
             <div className="section-header-row">
               <h2 className="section-heading">1. Choose a Specialist</h2>
               <button
@@ -307,7 +359,7 @@ export default function BookAppointmentPage() {
           </section>
 
           {/* 2. Date & Time Slot */}
-          <section className="section-card">
+          <section id="step-schedule" className="section-card">
             <h2 className="section-heading">2. Select Date &amp; Time Slot</h2>
 
             <div className="form-group">
@@ -361,7 +413,7 @@ export default function BookAppointmentPage() {
           </section>
 
           {/* 3. Visit Type */}
-          <section className="section-card">
+          <section id="step-visit" className="section-card">
             <h2 className="section-heading">3. Consultation Type</h2>
             <div className="visit-type-grid">
               <button
@@ -414,7 +466,7 @@ export default function BookAppointmentPage() {
         </div>
 
         {/* Right column: live appointment summary */}
-        <aside className="booking-summary-column">
+        <aside id="step-review" className="booking-summary-column">
           <div className="summary-card">
             <h2 className="summary-title">Appointment Summary</h2>
 

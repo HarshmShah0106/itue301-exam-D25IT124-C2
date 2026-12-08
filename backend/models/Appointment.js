@@ -5,6 +5,25 @@ const {
   ALLOWED_VISIT_TYPES,
 } = require("../constants/appointmentConstants");
 
+const statusHistoryEntrySchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: ALLOWED_STATUSES,
+      required: true,
+    },
+    timestamp: {
+      type: Date,
+      required: true,
+    },
+    changedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+  },
+  { _id: false }
+);
+
 const appointmentSchema = new mongoose.Schema(
   {
     appointmentNo: {
@@ -46,6 +65,10 @@ const appointmentSchema = new mongoose.Schema(
       type: String,
       enum: ALLOWED_STATUSES,
       default: "booked",
+    },
+    statusHistory: {
+      type: [statusHistoryEntrySchema],
+      default: [],
     },
   },
   {
