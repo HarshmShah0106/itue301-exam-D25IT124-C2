@@ -1,6 +1,7 @@
 import {
   Building2,
   Calendar,
+  CalendarClock,
   Clock,
   Eye,
   Video,
@@ -72,6 +73,7 @@ export default function AppointmentCard({
   fee,
   statusHistory = [],
   onCancel,
+  onReschedule,
   onViewDetails,
 }) {
   const statusInfo = STATUS_CONFIG[status] || {
@@ -148,6 +150,17 @@ export default function AppointmentCard({
             >
               <Eye size={15} />
               <span>View Details</span>
+            </button>
+          )}
+
+          {canCancel && onReschedule && (
+            <button
+              type="button"
+              className="btn-outline-sm"
+              onClick={onReschedule}
+            >
+              <CalendarClock size={15} />
+              <span>Reschedule</span>
             </button>
           )}
 

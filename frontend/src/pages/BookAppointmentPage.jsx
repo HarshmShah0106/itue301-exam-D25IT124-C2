@@ -8,13 +8,14 @@ import {
   Clock,
   Loader2,
   RefreshCw,
+  Search,
   Stethoscope,
   Video,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { apiGet, apiPost } from "../services/api";
 
-const TIME_SLOTS = [
+const DEFAULT_TIME_SLOTS = [
   "09:00",
   "09:30",
   "10:00",
@@ -50,11 +51,22 @@ export default function BookAppointmentPage() {
   const [doctorsError, setDoctorsError] = useState("");
   const [retryDoctors, setRetryDoctors] = useState(0);
 
+  // Doctor discovery filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [specFilter, setSpecFilter] = useState("All");
+  const [maxFeeFilter, setMaxFeeFilter] = useState("All");
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+
   // Controlled booking form states
   const [selectedDoctorId, setSelectedDoctorId] = useState("");
   const [appointmentDate, setAppointmentDate] = useState("");
   const [timeSlot, setTimeSlot] = useState("");
   const [visitType, setVisitType] = useState("in-person");
+
+  // Live slot availability states
+  const [slotStates, setSlotStates] = useState([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState("");
 
   // Submission, conflict & confirmation states
   const [submitting, setSubmitting] = useState(false);
@@ -107,9 +119,75 @@ export default function BookAppointmentPage() {
     };
   }, [token, retryDoctors, handleUnauthorized]);
 
+  // Fetch live slot availability when both doctor & date are selected
+  useEffect(() => {
+    if (!selectedDoctorId || !appointmentDate) {
+      setSlotStates([]);
+      setSlotsError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    let isMounted = true;
+
+    async function loadSlots() {
+      setSlotsLoading(true);
+      setSlotsError("");
+      try {
+        const result = await apiGet(
+          `/doctors/${selectedDoctorId}/slots?date=${appointmentDate}`,
+          { token, signal: controller.signal }
+        );
+        if (isMounted) {
+          const fetchedSlots = result?.data?.slots || [];
+          setSlotStates(fetchedSlots);
+          // Clear selected slot if it is no longer available
+          const current = fetchedSlots.find((s) => s.timeSlot === timeSlot);
+          if (current && !current.isAvailable) {
+            setTimeSlot("");
+          }
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        if (isMounted) {
+          setSlotsError(err?.message || "Unable to load slot availability.");
+        }
+      } finally {
+        if (isMounted) {
+          setSlotsLoading(false);
+        }
+      }
+    }
+
+    loadSlots();
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [selectedDoctorId, appointmentDate, token]);
+
   const todayISO = getTodayISO();
   const selectedDoctor =
     doctors.find((doc) => doc._id === selectedDoctorId) || null;
+
+  // Derived filtered doctors
+  const specializations = [
+    "All",
+    ...Array.from(new Set(doctors.map((d) => d.specialization).filter(Boolean))),
+  ];
+
+  const filteredDoctors = doctors.filter((doc) => {
+    const matchesSearch = doc.name
+      .toLowerCase()
+      .includes(searchQuery.trim().toLowerCase());
+    const matchesSpec =
+      specFilter === "All" || doc.specialization === specFilter;
+    const matchesFee =
+      maxFeeFilter === "All" || doc.consultationFee <= Number(maxFeeFilter);
+    const matchesAvail = !onlyAvailable || doc.isAvailable;
+    return matchesSearch && matchesSpec && matchesFee && matchesAvail;
+  });
 
   // Derived state: calculate payable fee during rendering without separate state
   const payableFee = selectedDoctor
@@ -131,19 +209,28 @@ export default function BookAppointmentPage() {
   const step1Done = Boolean(selectedDoctor);
   const step2Done = Boolean(appointmentDate && timeSlot);
   const step3Done = Boolean(step1Done && step2Done && visitType);
-  const currentStep = !step1Done
-    ? 1
-    : !step2Done
-    ? 2
-    : !confirmedBooking
-    ? 4
-    : 4;
+  const currentStep = !step1Done ? 1 : !step2Done ? 2 : 4;
 
   const bookingSteps = [
     { num: 1, label: "Select Doctor", done: step1Done, targetId: "step-doctor" },
-    { num: 2, label: "Choose Date and Time", done: step2Done, targetId: "step-schedule" },
-    { num: 3, label: "Select Consultation Type", done: step3Done, targetId: "step-visit" },
-    { num: 4, label: "Review and Confirm", done: Boolean(confirmedBooking), targetId: "step-review" },
+    {
+      num: 2,
+      label: "Choose Date and Time",
+      done: step2Done,
+      targetId: "step-schedule",
+    },
+    {
+      num: 3,
+      label: "Select Consultation Type",
+      done: step3Done,
+      targetId: "step-visit",
+    },
+    {
+      num: 4,
+      label: "Review and Confirm",
+      done: Boolean(confirmedBooking),
+      targetId: "step-review",
+    },
   ];
 
   function scrollToSection(id) {
@@ -160,7 +247,6 @@ export default function BookAppointmentPage() {
     setConflictSlot("");
 
     try {
-      // Do not send client-calculated fee as authoritative value
       const result = await apiPost(
         "/appointments",
         {
@@ -182,7 +268,8 @@ export default function BookAppointmentPage() {
       if (err?.status === 409) {
         setConflictSlot(timeSlot);
         setSubmitError(
-          err.message || "This time slot is already booked. Please choose another."
+          err.message ||
+            "This time slot is already booked. Please choose another."
         );
       } else {
         setSubmitError(
@@ -200,6 +287,15 @@ export default function BookAppointmentPage() {
     setConflictSlot("");
     setSubmitError("");
   }
+
+  const displayedSlots =
+    slotStates.length > 0
+      ? slotStates
+      : DEFAULT_TIME_SLOTS.map((slot) => ({
+          timeSlot: slot,
+          isAvailable: true,
+          availabilityReason: null,
+        }));
 
   return (
     <main className="page-container container">
@@ -251,7 +347,7 @@ export default function BookAppointmentPage() {
       <form onSubmit={handleConfirmBooking} className="booking-layout">
         {/* Left column: form controls */}
         <div className="booking-form-column">
-          {/* 1. Doctor Selection */}
+          {/* 1. Doctor Selection & Discovery */}
           <section id="step-doctor" className="section-card">
             <div className="section-header-row">
               <h2 className="section-heading">1. Choose a Specialist</h2>
@@ -268,6 +364,57 @@ export default function BookAppointmentPage() {
                 <span>Refresh Doctors</span>
               </button>
             </div>
+
+            {/* Compact Doctor Discovery Filters */}
+            {!doctorsLoading && !doctorsError && doctors.length > 0 && (
+              <div className="discovery-bar">
+                <div className="discovery-search">
+                  <Search size={15} className="discovery-search-icon" />
+                  <input
+                    type="text"
+                    className="discovery-input"
+                    placeholder="Search doctor name…"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="Search doctors by name"
+                  />
+                </div>
+
+                <select
+                  className="filter-select"
+                  value={specFilter}
+                  onChange={(e) => setSpecFilter(e.target.value)}
+                  aria-label="Filter by specialization"
+                >
+                  {specializations.map((spec) => (
+                    <option key={spec} value={spec}>
+                      {spec === "All" ? "All Specializations" : spec}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="filter-select"
+                  value={maxFeeFilter}
+                  onChange={(e) => setMaxFeeFilter(e.target.value)}
+                  aria-label="Filter by max consultation fee"
+                >
+                  <option value="All">Any Fee</option>
+                  <option value="500">Up to ₹500</option>
+                  <option value="800">Up to ₹800</option>
+                  <option value="1000">Up to ₹1000</option>
+                </select>
+
+                <label className="discovery-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={onlyAvailable}
+                    onChange={(e) => setOnlyAvailable(e.target.checked)}
+                  />
+                  <span>Available only</span>
+                </label>
+              </div>
+            )}
 
             {doctorsLoading && (
               <div className="doctor-select-grid">
@@ -298,9 +445,15 @@ export default function BookAppointmentPage() {
               </div>
             )}
 
-            {!doctorsLoading && !doctorsError && (
+            {!doctorsLoading && !doctorsError && filteredDoctors.length === 0 && (
+              <p className="summary-helper-text">
+                No doctors match your current discovery filters.
+              </p>
+            )}
+
+            {!doctorsLoading && !doctorsError && filteredDoctors.length > 0 && (
               <div className="doctor-select-grid">
-                {doctors.map((doctor) => {
+                {filteredDoctors.map((doctor) => {
                   const isSelected = doctor._id === selectedDoctorId;
                   const unavailable = !doctor.isAvailable;
 
@@ -338,7 +491,7 @@ export default function BookAppointmentPage() {
                           <div className="doctor-availability-row">
                             <span className="unavailable-pill">Unavailable</span>
                             <span className="unavailable-note">
-                              Currently unavailable for booking
+                              Currently unavailable
                             </span>
                           </div>
                         ) : (
@@ -356,9 +509,22 @@ export default function BookAppointmentPage() {
                 })}
               </div>
             )}
+
+            {/* Compact Doctor Profile Preview */}
+            {selectedDoctor && (
+              <div className="doctor-preview-banner">
+                <strong>{selectedDoctor.name}</strong> ·{" "}
+                {selectedDoctor.specialization}
+                {selectedDoctor.experience
+                  ? ` · ${selectedDoctor.experience} experience`
+                  : ""}
+                {" · "}Clinic fee ₹{selectedDoctor.consultationFee} (Video: ₹
+                {Math.round(selectedDoctor.consultationFee * 0.8)})
+              </div>
+            )}
           </section>
 
-          {/* 2. Date & Time Slot */}
+          {/* 2. Date & Live Time Slot Availability */}
           <section id="step-schedule" className="section-card">
             <h2 className="section-heading">2. Select Date &amp; Time Slot</h2>
 
@@ -384,30 +550,77 @@ export default function BookAppointmentPage() {
             </div>
 
             <div className="form-group">
-              <span className="form-label">Available Time Slots</span>
+              <div className="slot-header-row">
+                <span className="form-label">Available Time Slots</span>
+                {slotsLoading && (
+                  <span className="slot-loading-inline">
+                    <Loader2 size={14} className="spin" /> Checking live
+                    availability…
+                  </span>
+                )}
+              </div>
+
+              {slotsError && (
+                <div className="form-error-banner" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{slotsError}</span>
+                </div>
+              )}
+
               <div className="time-slot-grid">
-                {TIME_SLOTS.map((slot) => {
-                  const isSelected = timeSlot === slot;
-                  const isConflict = conflictSlot === slot;
+                {displayedSlots.map((slot) => {
+                  const isSelected = timeSlot === slot.timeSlot;
+                  const isConflict = conflictSlot === slot.timeSlot;
+                  const disabled = !slot.isAvailable;
+
                   return (
                     <button
-                      key={slot}
+                      key={slot.timeSlot}
                       type="button"
+                      disabled={disabled}
+                      title={
+                        slot.availabilityReason
+                          ? `${slot.timeSlot} (${slot.availabilityReason})`
+                          : `${slot.timeSlot} (Available)`
+                      }
                       className={`time-slot-btn ${
                         isSelected ? "time-slot-selected" : ""
-                      } ${isConflict ? "time-slot-conflict" : ""}`}
+                      } ${isConflict ? "time-slot-conflict" : ""} ${
+                        disabled
+                          ? `time-slot-disabled slot-reason-${(
+                              slot.availabilityReason || "unavailable"
+                            ).toLowerCase()}`
+                          : ""
+                      }`}
                       onClick={() => {
-                        setTimeSlot(slot);
+                        if (disabled) return;
+                        setTimeSlot(slot.timeSlot);
                         setSubmitError("");
                         setConflictSlot("");
                       }}
                       aria-pressed={isSelected}
                     >
                       <Clock size={14} />
-                      <span>{slot}</span>
+                      <span>{slot.timeSlot}</span>
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Compact slot legend */}
+              <div className="slot-legend" aria-label="Time slot legend">
+                <span className="slot-legend-item">
+                  <span className="legend-swatch swatch-available" /> Available
+                </span>
+                <span className="slot-legend-item">
+                  <span className="legend-swatch swatch-selected" /> Selected
+                </span>
+                <span className="slot-legend-item">
+                  <span className="legend-swatch swatch-booked" /> Booked
+                </span>
+                <span className="slot-legend-item">
+                  <span className="legend-swatch swatch-expired" /> Expired
+                </span>
               </div>
             </div>
           </section>

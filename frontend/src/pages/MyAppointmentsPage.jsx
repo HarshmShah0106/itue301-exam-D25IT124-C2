@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Filter,
+  LayoutList,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -19,8 +20,13 @@ import {
 import AppointmentAnalytics from "../components/AppointmentAnalytics";
 import AppointmentCard from "../components/AppointmentCard";
 import AppointmentDetailsModal from "../components/AppointmentDetailsModal";
+import RescheduleModal from "../components/RescheduleModal";
 import { useAuth } from "../context/AuthContext";
 import { apiGet, apiPatch } from "../services/api";
+
+const AppointmentCalendar = lazy(() =>
+  import("../components/AppointmentCalendar")
+);
 
 const STATUS_OPTIONS = [
   { value: "All", label: "All Statuses" },
@@ -57,9 +63,11 @@ export default function MyAppointmentsPage() {
   const [visitTypeFilter, setVisitTypeFilter] = useState("All");
   const [retryCount, setRetryCount] = useState(0);
 
-  // Cancellation modal, details modal & feedback states
+  // Cancellation modal, reschedule modal, details modal & view mode
   const [appointmentToCancel, setAppointmentToCancel] = useState(null);
+  const [appointmentToReschedule, setAppointmentToReschedule] = useState(null);
   const [selectedAppointment, setSelectedAppointment] = useState(null);
+  const [viewMode, setViewMode] = useState("list"); // "list" | "calendar"
   const [cancelling, setCancelling] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -424,9 +432,34 @@ export default function MyAppointmentsPage() {
             </div>
           </div>
 
-          <div className="filter-count">
-            Showing <strong>{filteredAppointments.length}</strong> of{" "}
-            <strong>{appointments.length}</strong> appointments
+          <div className="filter-toolbar-right">
+            <div className="view-toggle" role="group" aria-label="View mode">
+              <button
+                type="button"
+                className={`view-toggle-btn ${
+                  viewMode === "list" ? "view-toggle-active" : ""
+                }`}
+                onClick={() => setViewMode("list")}
+              >
+                <LayoutList size={15} />
+                <span>List View</span>
+              </button>
+              <button
+                type="button"
+                className={`view-toggle-btn ${
+                  viewMode === "calendar" ? "view-toggle-active" : ""
+                }`}
+                onClick={() => setViewMode("calendar")}
+              >
+                <Calendar size={15} />
+                <span>Calendar View</span>
+              </button>
+            </div>
+
+            <div className="filter-count">
+              Showing <strong>{filteredAppointments.length}</strong> of{" "}
+              <strong>{appointments.length}</strong> appointments
+            </div>
           </div>
         </section>
       )}
@@ -519,30 +552,67 @@ export default function MyAppointmentsPage() {
           </section>
         )}
 
-      {/* Appointment cards grid */}
+      {/* Appointment cards grid or Calendar View */}
       {!loading && !error && filteredAppointments.length > 0 && (
-        <section
-          className="appointments-grid"
-          aria-label="Your appointments list"
-        >
-          {filteredAppointments.map((appointment) => (
-            <AppointmentCard
-              key={appointment._id}
-              appointmentNo={appointment.appointmentNo}
-              doctorName={appointment.doctorId?.name || "Assigned Specialist"}
-              specialization={appointment.doctorId?.specialization}
-              date={appointment.date}
-              timeSlot={appointment.timeSlot}
-              visitType={appointment.visitType}
-              status={appointment.status}
-              fee={appointment.fee}
-              statusHistory={appointment.statusHistory}
-              onCancel={handleRequestCancel}
-              onViewDetails={() => setSelectedAppointment(appointment)}
+        viewMode === "calendar" ? (
+          <Suspense
+            fallback={
+              <div className="suspense-fallback-card">
+                <Loader2 size={24} className="spin suspense-spinner" />
+                <p className="suspense-text">Loading calendar view…</p>
+              </div>
+            }
+          >
+            <AppointmentCalendar
+              appointments={filteredAppointments}
+              onSelectAppointment={(appt) => setSelectedAppointment(appt)}
             />
-          ))}
-        </section>
+          </Suspense>
+        ) : (
+          <section
+            className="appointments-grid"
+            aria-label="Your appointments list"
+          >
+            {filteredAppointments.map((appointment) => (
+              <AppointmentCard
+                key={appointment._id}
+                appointmentNo={appointment.appointmentNo}
+                doctorName={appointment.doctorId?.name || "Assigned Specialist"}
+                specialization={appointment.doctorId?.specialization}
+                date={appointment.date}
+                timeSlot={appointment.timeSlot}
+                visitType={appointment.visitType}
+                status={appointment.status}
+                fee={appointment.fee}
+                statusHistory={appointment.statusHistory}
+                onCancel={handleRequestCancel}
+                onReschedule={() => setAppointmentToReschedule(appointment)}
+                onViewDetails={() => setSelectedAppointment(appointment)}
+              />
+            ))}
+          </section>
+        )
       )}
+
+      {/* Reschedule Modal */}
+      <RescheduleModal
+        appointment={appointmentToReschedule}
+        token={token}
+        onClose={() => setAppointmentToReschedule(null)}
+        onUnauthorized={handleUnauthorized}
+        onSuccess={(updated) => {
+          setAppointments((prev) =>
+            prev.map((a) =>
+              a._id === updated._id ? { ...a, ...updated } : a
+            )
+          );
+          setAppointmentToReschedule(null);
+          setToast({
+            type: "success",
+            message: `Appointment #${updated.appointmentNo} rescheduled successfully.`,
+          });
+        }}
+      />
 
       {/* Appointment Details Modal */}
       <AppointmentDetailsModal
