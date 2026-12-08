@@ -1,0 +1,57 @@
+name: MediSlot CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-and-frontend:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify no .env files are tracked in Git
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.example$'; then
+            echo "ERROR: Real .env file is tracked in Git!"
+            exit 1
+          fi
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Run backend unit tests (mocked Gemini)
+        working-directory: backend
+        env:
+          AI_ENABLED: "false"
+          GEMINI_API_KEY: ""
+          JWT_SECRET: "ci-synthetic-test-secret-only"
+          MONGO_URI: "mongodb://127.0.0.1:27017/medislot_ci"
+        run: node --test tests/medislot.test.js
+
+      - name: Backend dependency audit
+        working-directory: backend
+        run: npm audit --audit-level=high || true
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend production bundle
+        working-directory: frontend
+        run: npm run build

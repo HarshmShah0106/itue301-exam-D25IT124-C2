@@ -1,13 +1,22 @@
 require("dotenv").config();
+const http = require("node:http");
 const cors = require("cors");
 const express = require("express");
+const mongoose = require("mongoose");
+const swaggerUi = require("swagger-ui-express");
 const connectDB = require("./config/db");
+const { initSocket } = require("./config/socket");
+const swaggerSpec = require("./config/swagger");
 const errorHandler = require("./middleware/errorHandler");
 const notFound = require("./middleware/notFound");
 const requestLogger = require("./middleware/requestLogger");
 const appointmentRoutes = require("./routes/appointmentRoutes");
 const authRoutes = require("./routes/authRoutes");
 const doctorRoutes = require("./routes/doctorRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const securityRoutes = require("./routes/securityRoutes");
+const adminRoutes = require("./routes/adminRoutes");
+const aiRoutes = require("./routes/aiRoutes");
 
 // Register asynchronous reminder listener once at startup
 require("./listeners/reminderListener");
@@ -54,9 +63,27 @@ app.use(
 app.use(express.json());
 
 // 4. Application routes
+app.get("/api/v1/health", (req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  return res.status(dbReady ? 200 : 503).json({
+    success: dbReady,
+    status: dbReady ? "ok" : "degraded",
+    database: dbReady ? "connected" : "disconnected",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+if (process.env.NODE_ENV !== "production" || process.env.ENABLE_API_DOCS === "true") {
+  app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+}
+
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/doctors", doctorRoutes);
 app.use("/api/v1/appointments", appointmentRoutes);
+app.use("/api/v1/notifications", notificationRoutes);
+app.use("/api/v1/security", securityRoutes);
+app.use("/api/v1/admin", adminRoutes);
+app.use("/api/v1/ai", aiRoutes);
 
 // 5. 404 handler
 app.use(notFound);
@@ -70,7 +97,9 @@ async function startServer() {
   try {
     validateEnv();
     await connectDB();
-    app.listen(PORT, () => {
+    const httpServer = http.createServer(app);
+    initSocket(httpServer, allowedOrigins);
+    httpServer.listen(PORT, () => {
       console.log(`MediSlot Express API running on http://localhost:${PORT}`);
     });
   } catch (err) {
