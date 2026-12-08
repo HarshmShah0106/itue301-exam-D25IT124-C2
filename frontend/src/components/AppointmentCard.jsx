@@ -24,10 +24,10 @@ const STATUS_CONFIG = {
   },
 };
 
-// Format ISO date (YYYY-MM-DD) as DD/MM/YYYY
+// Format ISO date (YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss.sssZ) as DD/MM/YYYY
 function formatDateDDMMYYYY(dateValue) {
   if (!dateValue) return "";
-  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateValue));
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(dateValue));
   if (isoMatch) {
     return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
   }

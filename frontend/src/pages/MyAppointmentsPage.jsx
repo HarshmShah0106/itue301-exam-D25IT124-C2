@@ -35,7 +35,7 @@ const VISIT_TYPE_OPTIONS = [
 
 function formatDateDDMMYYYY(dateValue) {
   if (!dateValue) return "";
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateValue));
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(dateValue));
   if (match) return `${match[3]}/${match[2]}/${match[1]}`;
   return String(dateValue);
 }

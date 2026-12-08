@@ -125,3 +125,86 @@ Route-based code splitting moves `DoctorPanel` into a separate chunk (`DoctorPan
 2. Open Chrome DevTools → **Network** tab → check **Disable cache**, set throttling to **Slow 3G**, and filter by **JS**.
 3. Load `/` or sign in as a patient (`/my-appointments`) — confirm `DoctorPanel-*.js` is **not** requested.
 4. Sign in as a doctor (or navigate to `/doctor` via the **Doctor Panel** link) — confirm `DoctorPanel-*.js` is downloaded on demand.
+
+---
+
+## Task 3 – Express REST API, Middleware Pipeline & JWT Authentication
+
+### Backend Installation & Execution
+
+**Backend (Terminal 1):**
+
+```bash
+cd backend
+npm install
+npm run seed
+npm start
+```
+
+**Frontend (Terminal 2):**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### Backend Environment Variables (`backend/.env`)
+
+Copy `backend/.env.example` to `backend/.env`:
+
+```env
+PORT=5000
+MONGO_URI=mongodb://127.0.0.1:27017/medislot
+JWT_SECRET=replace_with_secure_random_secret
+CLIENT_URL=http://localhost:5173
+```
+
+### Mandatory REST Endpoints
+
+| Method | Endpoint | Access |
+|---|---|---|
+| `POST` | `/api/v1/auth/register` | Public (registers `patient` role only) |
+| `POST` | `/api/v1/auth/login` | Public |
+| `GET` | `/api/v1/doctors` | Public |
+| `PATCH` | `/api/v1/doctors/:id` | Doctor only |
+| `POST` | `/api/v1/appointments` | Patient only |
+| `GET` | `/api/v1/appointments/my` | Patient only |
+| `PATCH` | `/api/v1/appointments/:id/cancel` | Appointment owner only |
+| `PATCH` | `/api/v1/appointments/:id/status` | Doctor only |
+
+### Middleware Execution Order (`backend/server.js`)
+
+1. `requestLogger` — Logs `[METHOD] [PATH] [STATUS] [RESPONSE-TIME ms]` on `res.on("finish")` (registered before body parsing so malformed JSON requests are also logged).
+2. `cors` — Allows requests from `CLIENT_URL` (`http://localhost:5173`).
+3. `express.json()` — Parses JSON request bodies.
+4. Application routes (`/api/v1/auth`, `/api/v1/doctors`, `/api/v1/appointments`), applying `authGuard`, `authorize(...)`, and `validateAppointment` per route.
+5. `notFound` — Returns HTTP `404` `{ success: false, message: "Route not found" }`.
+6. `errorHandler` — Global 4-parameter error handler returning structured JSON without leaking stack traces or raw DB errors.
+
+### Authentication & Authorization
+
+- Passwords are hashed with **bcrypt** (10 salt rounds) and stored with `select: false` on `User`.
+- `POST /api/v1/auth/login` signs an **HS256 JWT** with payload `{ id, role }` and `expiresIn: "1h"`.
+- `authGuard` verifies `Authorization: Bearer <token>` and attaches `req.user = { id, role }` (`401` on missing/invalid/expired tokens).
+- `authorize(...roles)` enforces role-based access control (`403` when authenticated user's role is not permitted).
+
+### Task 3 – Richardson Maturity Model
+
+The MediSlot REST API achieves Richardson Maturity Model Level 2 because it uses resource-oriented URLs, appropriate HTTP methods and meaningful HTTP status codes.
+It does not achieve Level 3 because its responses do not implement HATEOAS hypermedia links.
+
+- **Level 0:** Single endpoint (e.g., one RPC-style endpoint handling all actions).
+- **Level 1:** Resource-based endpoints (`/auth`, `/doctors`, `/appointments`).
+- **Level 2:** HTTP methods (`GET`, `POST`, `PATCH`) and meaningful status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`).
+- **Level 3:** Hypermedia controls (HATEOAS links inside responses — not implemented).
+
+### Postman Collection & Verified API Test Results
+
+Import `MediSlot.postman_collection.json` and `MediSlot.postman_environment.json` into Postman (`baseUrl = http://localhost:5000/api/v1`).
+
+All **32 automated HTTP checks** against the live Express + MongoDB server passed:
+- Auth (`register` 201, duplicate email 409, missing fields 400, `role: "admin"` forced to `patient`, patient/doctor `login` 200, wrong password 401, missing/invalid/expired JWT 401).
+- Doctors (`GET /doctors` 200, doctor `PATCH` 200, patient `PATCH` 403, invalid ID 400, nonexistent 404).
+- Appointments (valid booking 201, invalid `doctorId`/past date/invalid calendar date `2026-02-30`/invalid slot/invalid visitType 400, doctor booking 403, duplicate slot 409, `GET /appointments/my` 200, owner cancel 200, non-owner cancel 403, re-cancel 400, doctor status progression 200, patient status update 403, invalid status transition 400).
+- Global middleware (unknown route 404, malformed JSON 400, `requestLogger` timing output, zero password/stack leaks).

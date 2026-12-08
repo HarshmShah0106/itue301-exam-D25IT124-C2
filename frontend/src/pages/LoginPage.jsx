@@ -7,22 +7,40 @@ import {
   Eye,
   EyeOff,
   HeartPulse,
+  Loader2,
   Lock,
   Mail,
-  ShieldCheck,
+  Phone,
   Stethoscope,
+  User,
   Video,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { apiPost } from "../services/api";
 
 export default function LoginPage() {
   const { user, role, login } = useAuth();
   const navigate = useNavigate();
 
+  const [mode, setMode] = useState("login"); // "login" | "register"
+
+  // Login form state
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+
+  // Registration form state
+  const [fullName, setFullName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showRegPassword, setShowRegPassword] = useState(false);
+
+  // Feedback & loading state
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
   // Redirect already-authenticated users to their respective dashboard
   if (user) {
@@ -34,14 +52,19 @@ export default function LoginPage() {
     );
   }
 
-  function validateInputs() {
+  function switchMode(nextMode) {
+    setMode(nextMode);
+    setError("");
+    setSuccessMessage("");
+  }
+
+  function validateLoginInputs() {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
       return "Please enter your email address.";
     }
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailPattern.test(trimmedEmail)) {
-      return "Please enter a valid email address (e.g., patient@medislot.in).";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      return "Please enter a valid email address.";
     }
     if (!password) {
       return "Please enter your password.";
@@ -52,21 +75,48 @@ export default function LoginPage() {
     return "";
   }
 
-  function handleSubmit(event) {
+  function validateRegisterInputs() {
+    if (!fullName.trim()) {
+      return "Please enter your full name.";
+    }
+    const trimmedEmail = regEmail.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      return "Please enter a valid email address.";
+    }
+    if (!/^[0-9]{10}$/.test(phone.trim())) {
+      return "Please enter a valid 10-digit phone number.";
+    }
+    if (regPassword.length < 6) {
+      return "Password must be at least 6 characters long.";
+    }
+    if (regPassword !== confirmPassword) {
+      return "Passwords do not match.";
+    }
+    return "";
+  }
+
+  async function handleLoginSubmit(event) {
     event.preventDefault();
-    const validationError = validateInputs();
+    if (submitting) return;
+
+    const validationError = validateLoginInputs();
     if (validationError) {
       setError(validationError);
       return;
     }
 
-    const result = login(email, password);
+    setSubmitting(true);
+    setError("");
+    setSuccessMessage("");
+
+    const result = await login(email, password);
+    setSubmitting(false);
+
     if (!result.success) {
       setError(result.error);
       return;
     }
 
-    setError("");
     if (result.user.role === "doctor") {
       navigate("/doctor", { replace: true });
     } else {
@@ -74,10 +124,49 @@ export default function LoginPage() {
     }
   }
 
-  function fillDemoCredentials(demoEmail, demoPassword) {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
+  async function handleRegisterSubmit(event) {
+    event.preventDefault();
+    if (submitting) return;
+
+    const validationError = validateRegisterInputs();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setSubmitting(true);
     setError("");
+    setSuccessMessage("");
+
+    try {
+      await apiPost("/auth/register", {
+        name: fullName.trim(),
+        email: regEmail.trim(),
+        phone: phone.trim(),
+        password: regPassword,
+      });
+
+      const registeredEmail = regEmail.trim();
+      setFullName("");
+      setRegEmail("");
+      setPhone("");
+      setRegPassword("");
+      setConfirmPassword("");
+
+      // Switch to Sign In mode and prefill email
+      setEmail(registeredEmail);
+      setPassword("");
+      setMode("login");
+      setSuccessMessage(
+        "Account created successfully! Please sign in with your credentials."
+      );
+    } catch (err) {
+      setError(
+        err?.message || "Unable to create your account. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -151,13 +240,51 @@ export default function LoginPage() {
         </div>
       </section>
 
-      {/* Right login form section */}
+      {/* Right login / registration form section */}
       <section className="login-form-panel">
         <div className="login-card">
-          <div className="login-card-header">
-            <h2>Sign in to MediSlot</h2>
-            <p>Access your appointments or clinic dashboard</p>
+          <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "login"}
+              className={`auth-tab ${mode === "login" ? "auth-tab-active" : ""}`}
+              onClick={() => switchMode("login")}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "register"}
+              className={`auth-tab ${
+                mode === "register" ? "auth-tab-active" : ""
+              }`}
+              onClick={() => switchMode("register")}
+            >
+              Create Account
+            </button>
           </div>
+
+          <div className="login-card-header">
+            <h2>
+              {mode === "login"
+                ? "Sign in to MediSlot"
+                : "Create Patient Account"}
+            </h2>
+            <p>
+              {mode === "login"
+                ? "Access your appointments or clinic dashboard"
+                : "Register to book clinic and video consultations"}
+            </p>
+          </div>
+
+          {successMessage && (
+            <div className="form-success-banner" role="status">
+              <CheckCircle2 size={17} />
+              <span>{successMessage}</span>
+            </div>
+          )}
 
           {error && (
             <div className="form-error-banner" role="alert">
@@ -166,111 +293,210 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="login-form">
-            <div className="form-group">
-              <label htmlFor="login-email" className="form-label">
-                Email Address
-              </label>
-              <div className="input-with-icon">
-                <Mail size={17} className="input-icon" />
-                <input
-                  id="login-email"
-                  type="email"
-                  className="form-input"
-                  placeholder="you@medislot.in"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (error) setError("");
-                  }}
-                  autoComplete="email"
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="login-password" className="form-label">
-                Password
-              </label>
-              <div className="input-with-icon">
-                <Lock size={17} className="input-icon" />
-                <input
-                  id="login-password"
-                  type={showPassword ? "text" : "password"}
-                  className="form-input input-with-toggle"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (error) setError("");
-                  }}
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  className="password-toggle-btn"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-            </div>
-
-            <button type="submit" className="btn-primary btn-full">
-              Sign In
-            </button>
-          </form>
-
-          {/* Demo credentials box */}
-          <div className="demo-credentials-box">
-            <div className="demo-box-header">
-              <ShieldCheck size={16} />
-              <span>Task 1 Demo Accounts (Mock Auth)</span>
-            </div>
-            <p className="demo-box-note">
-              Temporary local mock authentication is active for Task 1. Real JWT
-              &amp; backend verification will be integrated in later tasks.
-            </p>
-
-            <div className="demo-account-list">
-              <div className="demo-account-item">
-                <div>
-                  <div className="demo-role-title">Patient Account</div>
-                  <div className="demo-creds-text">
-                    patient@medislot.in / patient123
-                  </div>
+          {mode === "login" ? (
+            <form onSubmit={handleLoginSubmit} noValidate className="login-form">
+              <div className="form-group">
+                <label htmlFor="login-email" className="form-label">
+                  Email Address
+                </label>
+                <div className="input-with-icon">
+                  <Mail size={17} className="input-icon" />
+                  <input
+                    id="login-email"
+                    type="email"
+                    className="form-input"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="email"
+                  />
                 </div>
-                <button
-                  type="button"
-                  className="btn-demo-fill"
-                  onClick={() =>
-                    fillDemoCredentials("patient@medislot.in", "patient123")
-                  }
-                >
-                  Use
-                </button>
               </div>
 
-              <div className="demo-account-item">
-                <div>
-                  <div className="demo-role-title">Doctor Account</div>
-                  <div className="demo-creds-text">
-                    doctor@medislot.in / doctor123
-                  </div>
+              <div className="form-group">
+                <label htmlFor="login-password" className="form-label">
+                  Password
+                </label>
+                <div className="input-with-icon">
+                  <Lock size={17} className="input-icon" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    className="form-input input-with-toggle"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-btn"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn-demo-fill"
-                  onClick={() =>
-                    fillDemoCredentials("doctor@medislot.in", "doctor123")
-                  }
-                >
-                  Use
-                </button>
               </div>
-            </div>
-          </div>
+
+              <button
+                type="submit"
+                className="btn-primary btn-full"
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 size={17} className="spin" />
+                    <span>Signing In…</span>
+                  </>
+                ) : (
+                  <span>Sign In</span>
+                )}
+              </button>
+            </form>
+          ) : (
+            <form
+              onSubmit={handleRegisterSubmit}
+              noValidate
+              className="login-form"
+            >
+              <div className="form-group">
+                <label htmlFor="reg-name" className="form-label">
+                  Full Name
+                </label>
+                <div className="input-with-icon">
+                  <User size={17} className="input-icon" />
+                  <input
+                    id="reg-name"
+                    type="text"
+                    className="form-input"
+                    placeholder="Aanya Sharma"
+                    value={fullName}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="name"
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="reg-email" className="form-label">
+                  Email Address
+                </label>
+                <div className="input-with-icon">
+                  <Mail size={17} className="input-icon" />
+                  <input
+                    id="reg-email"
+                    type="email"
+                    className="form-input"
+                    placeholder="patient@example.com"
+                    value={regEmail}
+                    onChange={(e) => {
+                      setRegEmail(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="email"
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="reg-phone" className="form-label">
+                  Phone Number
+                </label>
+                <div className="input-with-icon">
+                  <Phone size={17} className="input-icon" />
+                  <input
+                    id="reg-phone"
+                    type="tel"
+                    className="form-input"
+                    placeholder="9876543210"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="tel"
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="reg-password" className="form-label">
+                  Password
+                </label>
+                <div className="input-with-icon">
+                  <Lock size={17} className="input-icon" />
+                  <input
+                    id="reg-password"
+                    type={showRegPassword ? "text" : "password"}
+                    className="form-input input-with-toggle"
+                    placeholder="Minimum 6 characters"
+                    value={regPassword}
+                    onChange={(e) => {
+                      setRegPassword(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-btn"
+                    onClick={() => setShowRegPassword((prev) => !prev)}
+                    aria-label={
+                      showRegPassword ? "Hide password" : "Show password"
+                    }
+                  >
+                    {showRegPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="reg-confirm-password" className="form-label">
+                  Confirm Password
+                </label>
+                <div className="input-with-icon">
+                  <Lock size={17} className="input-icon" />
+                  <input
+                    id="reg-confirm-password"
+                    type={showRegPassword ? "text" : "password"}
+                    className="form-input"
+                    placeholder="Re-enter your password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="new-password"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="btn-primary btn-full"
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 size={17} className="spin" />
+                    <span>Creating Account…</span>
+                  </>
+                ) : (
+                  <span>Create Account</span>
+                )}
+              </button>
+            </form>
+          )}
         </div>
       </section>
     </div>

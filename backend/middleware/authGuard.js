@@ -1,0 +1,45 @@
+const jwt = require("jsonwebtoken");
+
+function authGuard(req, res, next) {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication token is missing or malformed.",
+    });
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication token is missing.",
+    });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
+
+    req.user = {
+      id: decoded.id,
+      role: decoded.role,
+    };
+
+    return next();
+  } catch (err) {
+    const message =
+      err.name === "TokenExpiredError"
+        ? "Session expired. Please sign in again."
+        : "Invalid authentication token.";
+
+    return res.status(401).json({
+      success: false,
+      message,
+    });
+  }
+}
+
+module.exports = authGuard;

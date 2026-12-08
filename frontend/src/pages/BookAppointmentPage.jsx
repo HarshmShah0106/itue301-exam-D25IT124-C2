@@ -35,9 +35,9 @@ function getTodayISO() {
 
 function formatDisplayDate(isoDate) {
   if (!isoDate) return "Not selected";
-  const parts = String(isoDate).split("-");
-  if (parts.length !== 3) return isoDate;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(isoDate));
+  if (!match) return String(isoDate);
+  return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
 export default function BookAppointmentPage() {

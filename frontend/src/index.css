@@ -1968,3 +1968,47 @@ a {
     bottom: 16px;
   }
 }
+
+/* ==================== Task 3: Auth Tabs & Success Banner ==================== */
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 20px;
+  border-radius: var(--radius-sm);
+  background-color: #f1f5f9;
+}
+
+.auth-tab {
+  padding: 9px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition), color var(--transition),
+    box-shadow var(--transition);
+}
+
+.auth-tab-active {
+  background-color: var(--surface);
+  color: var(--navy);
+  box-shadow: var(--shadow-sm);
+}
+
+.form-success-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-sm);
+  background-color: var(--teal-soft);
+  border: 1px solid #99f6e4;
+  color: #115e59;
+  font-size: 0.88rem;
+  font-weight: 500;
+}

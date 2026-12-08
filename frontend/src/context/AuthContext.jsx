@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from "react";
-import { MOCK_USERS } from "../data/mockData";
+import { apiPost } from "../services/api";
 
-const AUTH_STORAGE_KEY = "medislot_mock_auth";
+const AUTH_STORAGE_KEY = "medislot_auth";
 
 const AuthContext = createContext(null);
 
@@ -26,44 +26,42 @@ export function AuthProvider({ children }) {
 
   const role = user?.role ?? null;
 
-  // Temporary mock login for Task 1 (real JWT auth will be added in later tasks)
-  function login(email, password) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const matchedUser = MOCK_USERS.find(
-      (account) =>
-        account.email.toLowerCase() === normalizedEmail &&
-        account.password === password
-    );
+  async function login(email, password) {
+    try {
+      const result = await apiPost("/auth/login", {
+        email: email.trim(),
+        password,
+      });
 
-    if (!matchedUser) {
+      const authToken = result?.data?.token;
+      const safeUser = result?.data?.user;
+
+      if (!authToken || !safeUser) {
+        return {
+          success: false,
+          error: "Unexpected authentication response from server.",
+        };
+      }
+
+      setUser(safeUser);
+      setToken(authToken);
+
+      try {
+        localStorage.setItem(
+          AUTH_STORAGE_KEY,
+          JSON.stringify({ user: safeUser, token: authToken })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+
+      return { success: true, user: safeUser };
+    } catch (err) {
       return {
         success: false,
-        error: "Invalid email or password. Please check the demo credentials.",
+        error: err?.message || "Invalid email or password.",
       };
     }
-
-    const safeUser = {
-      id: matchedUser.id,
-      name: matchedUser.name,
-      email: matchedUser.email,
-      role: matchedUser.role,
-      specialization: matchedUser.specialization || null,
-    };
-    const mockToken = `mock-token-${matchedUser.role}-${Date.now()}`;
-
-    setUser(safeUser);
-    setToken(mockToken);
-
-    try {
-      localStorage.setItem(
-        AUTH_STORAGE_KEY,
-        JSON.stringify({ user: safeUser, token: mockToken })
-      );
-    } catch {
-      // Ignore storage errors
-    }
-
-    return { success: true, user: safeUser };
   }
 
   function logout() {
@@ -71,6 +69,7 @@ export function AuthProvider({ children }) {
     setToken(null);
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem("medislot_mock_auth");
     } catch {
       // Ignore storage errors
     }
