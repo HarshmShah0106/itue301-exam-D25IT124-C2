@@ -1,36 +1,194 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
+  AlertCircle,
+  Calendar,
   CalendarCheck,
   CalendarPlus,
   CheckCircle2,
   ClipboardList,
+  Filter,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  X,
   XCircle,
 } from "lucide-react";
 import AppointmentCard from "../components/AppointmentCard";
 import { useAuth } from "../context/AuthContext";
-import {
-  getStoredAppointments,
-  saveStoredAppointments,
-} from "../data/mockData";
+import { apiGet, apiPatch } from "../services/api";
+
+const STATUS_OPTIONS = [
+  { value: "All", label: "All Statuses" },
+  { value: "booked", label: "Booked" },
+  { value: "checked-in", label: "Checked In" },
+  { value: "in-consultation", label: "In Consultation" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const VISIT_TYPE_OPTIONS = [
+  { value: "All", label: "All Visit Types" },
+  { value: "in-person", label: "In-Person" },
+  { value: "video", label: "Video" },
+];
+
+function formatDateDDMMYYYY(dateValue) {
+  if (!dateValue) return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateValue));
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  return String(dateValue);
+}
 
 export default function MyAppointmentsPage() {
-  const { user } = useAuth();
-  const [appointments, setAppointments] = useState(() =>
-    getStoredAppointments()
+  const { user, token, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [visitTypeFilter, setVisitTypeFilter] = useState("All");
+  const [retryCount, setRetryCount] = useState(0);
+
+  // Cancellation modal & feedback states
+  const [appointmentToCancel, setAppointmentToCancel] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const handleUnauthorized = useCallback(() => {
+    setAppointments([]);
+    logout();
+    navigate("/", { replace: true });
+  }, [logout, navigate]);
+
+  useEffect(() => {
+    if (!token) {
+      handleUnauthorized();
+      return;
+    }
+
+    const controller = new AbortController();
+    let isMounted = true;
+
+    async function loadAppointments() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const result = await apiGet("/appointments/my", {
+          token,
+          signal: controller.signal,
+        });
+        if (isMounted) {
+          setAppointments(Array.isArray(result?.data) ? result.data : []);
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        if (!isMounted) return;
+
+        if (err?.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        setError("Unable to load your appointments. Please try again.");
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadAppointments();
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [token, retryCount, handleUnauthorized]);
+
+  // Auto-dismiss toast after 4 seconds
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Derived filtered list during rendering (no separate filtered state)
+  const filteredAppointments = appointments.filter(
+    (appointment) =>
+      (statusFilter === "All" || appointment.status === statusFilter) &&
+      (visitTypeFilter === "All" || appointment.visitType === visitTypeFilter)
   );
 
-  // Parent-level cancellation handler passed down to AppointmentCard via props
-  function handleCancelAppointment(appointmentNo) {
-    setAppointments((prevAppointments) => {
-      const updated = prevAppointments.map((appt) =>
-        appt.appointmentNo === appointmentNo
-          ? { ...appt, status: "cancelled" }
-          : appt
+  const hasActiveFilters = statusFilter !== "All" || visitTypeFilter !== "All";
+
+  function handleResetFilters() {
+    setStatusFilter("All");
+    setVisitTypeFilter("All");
+  }
+
+  // Triggered by AppointmentCard's onCancel(appointmentNo)
+  function handleRequestCancel(appointmentNo) {
+    const target = appointments.find(
+      (a) => a.appointmentNo === appointmentNo
+    );
+    if (target) {
+      setAppointmentToCancel(target);
+    }
+  }
+
+  async function handleConfirmCancellation() {
+    if (!appointmentToCancel || cancelling) return;
+
+    setCancelling(true);
+    try {
+      const result = await apiPatch(
+        `/appointments/${appointmentToCancel._id}/cancel`,
+        undefined,
+        { token }
       );
-      saveStoredAppointments(updated);
-      return updated;
-    });
+      const updatedAppointment = result?.data;
+
+      if (updatedAppointment) {
+        setAppointments((previous) =>
+          previous.map((appointment) =>
+            appointment._id === updatedAppointment._id
+              ? {
+                  ...appointment,
+                  ...updatedAppointment,
+                  doctorId:
+                    typeof updatedAppointment.doctorId === "object" &&
+                    updatedAppointment.doctorId !== null
+                      ? updatedAppointment.doctorId
+                      : appointment.doctorId,
+                }
+              : appointment
+          )
+        );
+      }
+
+      setToast({
+        type: "success",
+        message: `Appointment #${appointmentToCancel.appointmentNo} has been cancelled.`,
+      });
+      setAppointmentToCancel(null);
+    } catch (err) {
+      if (err?.status === 401) {
+        setAppointmentToCancel(null);
+        handleUnauthorized();
+        return;
+      }
+      setToast({
+        type: "error",
+        message:
+          err?.message || "Could not cancel appointment. Please try again.",
+      });
+      setAppointmentToCancel(null);
+    } finally {
+      setCancelling(false);
+    }
   }
 
   const totalCount = appointments.length;
@@ -44,6 +202,33 @@ export default function MyAppointmentsPage() {
 
   return (
     <main className="page-container container">
+      {/* Toast notification */}
+      {toast && (
+        <div
+          className={`toast-banner ${
+            toast.type === "error" ? "toast-error" : "toast-success"
+          }`}
+          role="status"
+        >
+          <div className="toast-content">
+            {toast.type === "error" ? (
+              <AlertCircle size={18} />
+            ) : (
+              <CheckCircle2 size={18} />
+            )}
+            <span>{toast.message}</span>
+          </div>
+          <button
+            type="button"
+            className="toast-close"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       <div className="page-header page-header-flex">
         <div>
           <h1 className="page-title">Welcome back, {user?.name}</h1>
@@ -102,39 +287,242 @@ export default function MyAppointmentsPage() {
         </div>
       </section>
 
-      {/* Appointments Grid or Empty State */}
-      {appointments.length === 0 ? (
+      {/* Filter toolbar (shown when not loading and no fatal error) */}
+      {!loading && !error && appointments.length > 0 && (
+        <section className="filter-toolbar" aria-label="Filter appointments">
+          <div className="filter-toolbar-left">
+            <span className="filter-label-group">
+              <Filter size={16} />
+              <span>Filter</span>
+            </span>
+
+            <div className="filter-controls">
+              <select
+                aria-label="Filter by status"
+                className="filter-select"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by visit type"
+                className="filter-select"
+                value={visitTypeFilter}
+                onChange={(e) => setVisitTypeFilter(e.target.value)}
+              >
+                {VISIT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="btn-clear-filters"
+                  onClick={handleResetFilters}
+                >
+                  <RotateCcw size={14} />
+                  <span>Clear Filters</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="filter-count">
+            Showing <strong>{filteredAppointments.length}</strong> of{" "}
+            <strong>{appointments.length}</strong> appointments
+          </div>
+        </section>
+      )}
+
+      {/* Loading skeleton cards */}
+      {loading && (
+        <section
+          className="appointments-grid"
+          aria-label="Loading appointments"
+        >
+          {[1, 2, 3].map((item) => (
+            <div key={item} className="appointment-card skeleton-card">
+              <div className="skeleton-header">
+                <div className="skeleton-circle" />
+                <div className="skeleton-lines">
+                  <div className="skeleton-line skeleton-line-lg" />
+                  <div className="skeleton-line skeleton-line-sm" />
+                </div>
+                <div className="skeleton-pill" />
+              </div>
+              <div className="skeleton-body">
+                <div className="skeleton-line" />
+                <div className="skeleton-line" />
+                <div className="skeleton-line skeleton-line-md" />
+              </div>
+              <div className="skeleton-footer">
+                <div className="skeleton-line skeleton-line-sm" />
+                <div className="skeleton-pill" />
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Error state */}
+      {!loading && error && (
+        <section className="error-state-card" role="alert">
+          <div className="error-state-icon">
+            <AlertCircle size={36} />
+          </div>
+          <h2>Something went wrong</h2>
+          <p>{error}</p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setRetryCount((c) => c + 1)}
+          >
+            <RefreshCw size={16} />
+            <span>Retry</span>
+          </button>
+        </section>
+      )}
+
+      {/* Empty state: no appointments at all */}
+      {!loading && !error && appointments.length === 0 && (
         <section className="empty-state-card">
-          <ClipboardList size={40} className="empty-state-icon" />
-          <h2>No appointments yet</h2>
+          <Calendar size={42} className="empty-state-icon" />
+          <h2>No appointments available</h2>
           <p>
-            You have not booked any consultations yet. Schedule your first visit
-            with a MediSlot specialist.
+            You do not have any scheduled consultations yet. Book your first
+            appointment with a MediSlot specialist.
           </p>
           <Link to="/book" className="btn-primary">
             <CalendarPlus size={18} />
-            <span>Book New Appointment</span>
+            <span>Book Appointment</span>
           </Link>
         </section>
-      ) : (
+      )}
+
+      {/* Empty state: appointments exist, but filters match none */}
+      {!loading &&
+        !error &&
+        appointments.length > 0 &&
+        filteredAppointments.length === 0 && (
+          <section className="empty-state-card">
+            <Filter size={38} className="empty-state-icon" />
+            <h2>No matching appointments</h2>
+            <p>
+              No appointments match your current status or visit type filters.
+              Try resetting your filters to view all appointments.
+            </p>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={handleResetFilters}
+            >
+              <RotateCcw size={16} />
+              <span>Clear Filters</span>
+            </button>
+          </section>
+        )}
+
+      {/* Appointment cards grid */}
+      {!loading && !error && filteredAppointments.length > 0 && (
         <section
           className="appointments-grid"
           aria-label="Your appointments list"
         >
-          {appointments.map((appointment) => (
+          {filteredAppointments.map((appointment) => (
             <AppointmentCard
-              key={appointment.appointmentNo}
+              key={appointment._id}
               appointmentNo={appointment.appointmentNo}
-              doctorName={appointment.doctorName}
+              doctorName={appointment.doctorId?.name || "Assigned Specialist"}
               date={appointment.date}
               timeSlot={appointment.timeSlot}
               visitType={appointment.visitType}
               status={appointment.status}
               fee={appointment.fee}
-              onCancel={handleCancelAppointment}
+              onCancel={handleRequestCancel}
             />
           ))}
         </section>
+      )}
+
+      {/* Cancellation Confirmation Modal */}
+      {appointmentToCancel && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-modal-title"
+        >
+          <div className="modal-card">
+            <div className="modal-header">
+              <div className="modal-icon-warn">
+                <AlertCircle size={22} />
+              </div>
+              <div>
+                <h2 id="cancel-modal-title" className="modal-title">
+                  Cancel Appointment?
+                </h2>
+                <p className="modal-subtitle">
+                  This action cannot be undone. Your slot will be released.
+                </p>
+              </div>
+            </div>
+
+            <div className="modal-details-box">
+              <div className="modal-detail-row">
+                <span>Doctor</span>
+                <strong>
+                  {appointmentToCancel.doctorId?.name || "Assigned Specialist"}
+                </strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Appointment No</span>
+                <strong>#{appointmentToCancel.appointmentNo}</strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Date &amp; Time</span>
+                <strong>
+                  {formatDateDDMMYYYY(appointmentToCancel.date)} at{" "}
+                  {appointmentToCancel.timeSlot}
+                </strong>
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setAppointmentToCancel(null)}
+                disabled={cancelling}
+              >
+                Keep Appointment
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={handleConfirmCancellation}
+                disabled={cancelling}
+              >
+                {cancelling ? (
+                  <>
+                    <Loader2 size={16} className="spin" />
+                    <span>Cancelling…</span>
+                  </>
+                ) : (
+                  <span>Confirm Cancellation</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

@@ -1,11 +1,26 @@
+import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 import NavBar from "./components/NavBar";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
 import BookAppointmentPage from "./pages/BookAppointmentPage";
-import DoctorPanel from "./pages/DoctorPanel";
 import LoginPage from "./pages/LoginPage";
 import MyAppointmentsPage from "./pages/MyAppointmentsPage";
+
+// Route-based code splitting for DoctorPanel (loaded only for authorized doctors)
+const DoctorPanel = lazy(() => import("./pages/DoctorPanel"));
+
+function DoctorToolsFallback() {
+  return (
+    <main className="page-container container">
+      <div className="suspense-fallback-card" role="status" aria-live="polite">
+        <Loader2 size={28} className="spin suspense-spinner" />
+        <p className="suspense-text">Loading doctor tools…</p>
+      </div>
+    </main>
+  );
+}
 
 export default function App() {
   return (
@@ -35,7 +50,9 @@ export default function App() {
               path="/doctor"
               element={
                 <ProtectedRoute requiredRole="doctor">
-                  <DoctorPanel />
+                  <Suspense fallback={<DoctorToolsFallback />}>
+                    <DoctorPanel />
+                  </Suspense>
                 </ProtectedRoute>
               }
             />

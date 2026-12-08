@@ -1,19 +1,29 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
+  AlertCircle,
   Building2,
   Calendar,
   CheckCircle2,
   Clock,
+  Loader2,
+  RefreshCw,
   Stethoscope,
   Video,
 } from "lucide-react";
-import {
-  MOCK_DOCTORS,
-  TIME_SLOTS,
-  getStoredAppointments,
-  saveStoredAppointments,
-} from "../data/mockData";
+import { useAuth } from "../context/AuthContext";
+import { apiGet, apiPost } from "../services/api";
+
+const TIME_SLOTS = [
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30",
+];
 
 function getTodayISO() {
   const now = new Date();
@@ -25,21 +35,81 @@ function getTodayISO() {
 
 function formatDisplayDate(isoDate) {
   if (!isoDate) return "Not selected";
-  const parts = isoDate.split("-");
+  const parts = String(isoDate).split("-");
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 export default function BookAppointmentPage() {
+  const { token, logout } = useAuth();
+  const navigate = useNavigate();
+
+  // Doctors API states
+  const [doctors, setDoctors] = useState([]);
+  const [doctorsLoading, setDoctorsLoading] = useState(true);
+  const [doctorsError, setDoctorsError] = useState("");
+  const [retryDoctors, setRetryDoctors] = useState(0);
+
+  // Controlled booking form states
   const [selectedDoctorId, setSelectedDoctorId] = useState("");
   const [appointmentDate, setAppointmentDate] = useState("");
   const [timeSlot, setTimeSlot] = useState("");
   const [visitType, setVisitType] = useState("in-person");
-  const [bookingSuccess, setBookingSuccess] = useState(null);
+
+  // Submission, conflict & confirmation states
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [conflictSlot, setConflictSlot] = useState("");
+  const [confirmedBooking, setConfirmedBooking] = useState(null);
+
+  const handleUnauthorized = useCallback(() => {
+    logout();
+    navigate("/", { replace: true });
+  }, [logout, navigate]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let isMounted = true;
+
+    async function loadDoctors() {
+      setDoctorsLoading(true);
+      setDoctorsError("");
+      try {
+        const result = await apiGet("/doctors", {
+          token,
+          signal: controller.signal,
+        });
+        if (isMounted) {
+          setDoctors(Array.isArray(result?.data) ? result.data : []);
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        if (!isMounted) return;
+        if (err?.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        setDoctorsError(
+          err?.message || "Unable to load doctors. Please try again."
+        );
+      } finally {
+        if (isMounted) {
+          setDoctorsLoading(false);
+        }
+      }
+    }
+
+    loadDoctors();
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [token, retryDoctors, handleUnauthorized]);
 
   const todayISO = getTodayISO();
   const selectedDoctor =
-    MOCK_DOCTORS.find((doc) => doc.id === selectedDoctorId) || null;
+    doctors.find((doc) => doc._id === selectedDoctorId) || null;
 
   // Derived state: calculate payable fee during rendering without separate state
   const payableFee = selectedDoctor
@@ -57,28 +127,54 @@ export default function BookAppointmentPage() {
     selectedDoctor && appointmentDate && timeSlot && visitType
   );
 
-  function handleConfirmBooking(event) {
+  async function handleConfirmBooking(event) {
     event.preventDefault();
-    if (!isFormComplete) return;
+    if (!isFormComplete || submitting) return;
 
-    const existing = getStoredAppointments();
-    const nextNumber = 1001 + existing.length;
-    const newAppointment = {
-      appointmentNo: `MS-${nextNumber}`,
-      doctorName: selectedDoctor.name,
-      specialization: selectedDoctor.specialization,
-      date: appointmentDate,
-      timeSlot,
-      visitType,
-      status: "booked",
-      fee: payableFee,
-    };
+    setSubmitting(true);
+    setSubmitError("");
+    setConflictSlot("");
 
-    saveStoredAppointments([newAppointment, ...existing]);
-    setBookingSuccess(newAppointment);
+    try {
+      // Do not send client-calculated fee as authoritative value
+      const result = await apiPost(
+        "/appointments",
+        {
+          doctorId: selectedDoctor._id,
+          date: appointmentDate,
+          timeSlot,
+          visitType,
+        },
+        { token }
+      );
 
-    // Reset time slot so user doesn't accidentally double-book the exact same slot
+      setConfirmedBooking(result?.data || null);
+    } catch (err) {
+      if (err?.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+
+      if (err?.status === 409) {
+        setConflictSlot(timeSlot);
+        setSubmitError(
+          err.message || "This time slot is already booked. Please choose another."
+        );
+      } else {
+        setSubmitError(
+          err?.message || "Failed to book appointment. Please try again."
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleBookAnother() {
+    setConfirmedBooking(null);
     setTimeSlot("");
+    setConflictSlot("");
+    setSubmitError("");
   }
 
   return (
@@ -87,30 +183,16 @@ export default function BookAppointmentPage() {
         <div>
           <h1 className="page-title">Book an Appointment</h1>
           <p className="page-subtitle">
-            Select a specialist, choose your preferred date and time slot, and
-            pick your consultation mode.
+            Select an available specialist, choose your preferred date and time
+            slot, and pick your consultation mode.
           </p>
         </div>
       </div>
 
-      {bookingSuccess && (
-        <div className="success-banner" role="status">
-          <div className="success-banner-content">
-            <CheckCircle2 size={20} className="success-icon" />
-            <div>
-              <strong>
-                Appointment #{bookingSuccess.appointmentNo} booked!
-              </strong>{" "}
-              <span>
-                {bookingSuccess.doctorName} on{" "}
-                {formatDisplayDate(bookingSuccess.date)} at{" "}
-                {bookingSuccess.timeSlot} (₹{bookingSuccess.fee}).
-              </span>
-            </div>
-          </div>
-          <Link to="/my-appointments" className="btn-outline-sm">
-            View My Appointments
-          </Link>
+      {submitError && (
+        <div className="form-error-banner" role="alert">
+          <AlertCircle size={18} />
+          <span>{submitError}</span>
         </div>
       )}
 
@@ -120,41 +202,88 @@ export default function BookAppointmentPage() {
           {/* 1. Doctor Selection */}
           <section className="section-card">
             <h2 className="section-heading">1. Choose a Specialist</h2>
-            <div className="doctor-select-grid">
-              {MOCK_DOCTORS.map((doctor) => {
-                const isSelected = doctor.id === selectedDoctorId;
-                return (
-                  <button
-                    key={doctor.id}
-                    type="button"
-                    className={`doctor-option-card ${
-                      isSelected ? "doctor-option-selected" : ""
-                    }`}
-                    onClick={() => {
-                      setSelectedDoctorId(doctor.id);
-                      setBookingSuccess(null);
-                    }}
-                    aria-pressed={isSelected}
-                  >
-                    <div className="doctor-option-top">
-                      <span className="doctor-option-icon">
-                        <Stethoscope size={18} />
-                      </span>
-                      <span className="doctor-option-fee">
-                        ₹{doctor.consultationFee}
-                      </span>
-                    </div>
-                    <div className="doctor-option-name">{doctor.name}</div>
-                    <div className="doctor-option-spec">
-                      {doctor.specialization} · {doctor.experience}
-                    </div>
-                    <div className="doctor-option-days">
-                      Available: {doctor.availability.join(", ")}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+
+            {doctorsLoading && (
+              <div className="doctor-select-grid">
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className="doctor-option-card skeleton-card">
+                    <div className="skeleton-line skeleton-line-md" />
+                    <div className="skeleton-line skeleton-line-lg" />
+                    <div className="skeleton-line skeleton-line-sm" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!doctorsLoading && doctorsError && (
+              <div className="inline-error-box" role="alert">
+                <div className="inline-error-msg">
+                  <AlertCircle size={18} />
+                  <span>{doctorsError}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-outline-sm"
+                  onClick={() => setRetryDoctors((c) => c + 1)}
+                >
+                  <RefreshCw size={14} />
+                  <span>Retry</span>
+                </button>
+              </div>
+            )}
+
+            {!doctorsLoading && !doctorsError && (
+              <div className="doctor-select-grid">
+                {doctors.map((doctor) => {
+                  const isSelected = doctor._id === selectedDoctorId;
+                  const unavailable = !doctor.isAvailable;
+
+                  return (
+                    <button
+                      key={doctor._id}
+                      type="button"
+                      disabled={unavailable}
+                      className={`doctor-option-card ${
+                        isSelected ? "doctor-option-selected" : ""
+                      } ${unavailable ? "doctor-option-unavailable" : ""}`}
+                      onClick={() => {
+                        if (unavailable) return;
+                        setSelectedDoctorId(doctor._id);
+                        setSubmitError("");
+                        setConflictSlot("");
+                      }}
+                      aria-pressed={isSelected}
+                    >
+                      <div className="doctor-option-top">
+                        <span className="doctor-option-icon">
+                          <Stethoscope size={18} />
+                        </span>
+                        <span className="doctor-option-fee">
+                          ₹{doctor.consultationFee}
+                        </span>
+                      </div>
+                      <div className="doctor-option-name">{doctor.name}</div>
+                      <div className="doctor-option-spec">
+                        {doctor.specialization}
+                        {doctor.experience ? ` · ${doctor.experience}` : ""}
+                      </div>
+                      <div className="doctor-option-days">
+                        {unavailable ? (
+                          <span className="unavailable-pill">Unavailable</span>
+                        ) : (
+                          <span>
+                            Available:{" "}
+                            {Array.isArray(doctor.availability)
+                              ? doctor.availability.join(", ")
+                              : "Open"}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* 2. Date & Time Slot */}
@@ -175,7 +304,8 @@ export default function BookAppointmentPage() {
                   value={appointmentDate}
                   onChange={(e) => {
                     setAppointmentDate(e.target.value);
-                    setBookingSuccess(null);
+                    setSubmitError("");
+                    setConflictSlot("");
                   }}
                 />
               </div>
@@ -186,16 +316,18 @@ export default function BookAppointmentPage() {
               <div className="time-slot-grid">
                 {TIME_SLOTS.map((slot) => {
                   const isSelected = timeSlot === slot;
+                  const isConflict = conflictSlot === slot;
                   return (
                     <button
                       key={slot}
                       type="button"
                       className={`time-slot-btn ${
                         isSelected ? "time-slot-selected" : ""
-                      }`}
+                      } ${isConflict ? "time-slot-conflict" : ""}`}
                       onClick={() => {
                         setTimeSlot(slot);
-                        setBookingSuccess(null);
+                        setSubmitError("");
+                        setConflictSlot("");
                       }}
                       aria-pressed={isSelected}
                     >
@@ -219,7 +351,7 @@ export default function BookAppointmentPage() {
                 }`}
                 onClick={() => {
                   setVisitType("in-person");
-                  setBookingSuccess(null);
+                  setSubmitError("");
                 }}
                 aria-pressed={visitType === "in-person"}
               >
@@ -242,7 +374,7 @@ export default function BookAppointmentPage() {
                 }`}
                 onClick={() => {
                   setVisitType("video");
-                  setBookingSuccess(null);
+                  setSubmitError("");
                 }}
                 aria-pressed={visitType === "video"}
               >
@@ -334,9 +466,16 @@ export default function BookAppointmentPage() {
             <button
               type="submit"
               className="btn-primary btn-full"
-              disabled={!isFormComplete}
+              disabled={!isFormComplete || submitting}
             >
-              Confirm Appointment
+              {submitting ? (
+                <>
+                  <Loader2 size={18} className="spin" />
+                  <span>Booking Appointment…</span>
+                </>
+              ) : (
+                <span>Confirm Appointment</span>
+              )}
             </button>
 
             {!isFormComplete && (
@@ -347,6 +486,81 @@ export default function BookAppointmentPage() {
           </div>
         </aside>
       </form>
+
+      {/* Booking Confirmation Modal */}
+      {confirmedBooking && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="booking-modal-title"
+        >
+          <div className="modal-card">
+            <div className="modal-header">
+              <div className="modal-icon-success">
+                <CheckCircle2 size={24} />
+              </div>
+              <div>
+                <h2 id="booking-modal-title" className="modal-title">
+                  Appointment Confirmed
+                </h2>
+                <p className="modal-subtitle">
+                  Your consultation has been scheduled successfully.
+                </p>
+              </div>
+            </div>
+
+            <div className="modal-details-box">
+              <div className="modal-detail-row">
+                <span>Appointment No</span>
+                <strong>#{confirmedBooking.appointmentNo}</strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Doctor</span>
+                <strong>
+                  {confirmedBooking.doctorId?.name || selectedDoctor?.name}
+                </strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Date &amp; Time</span>
+                <strong>
+                  {formatDisplayDate(confirmedBooking.date)} at{" "}
+                  {confirmedBooking.timeSlot}
+                </strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Visit Type</span>
+                <strong>
+                  {confirmedBooking.visitType === "video"
+                    ? "Video Consultation"
+                    : "In-Person Clinic"}
+                </strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Confirmed Fee</span>
+                <strong>₹{confirmedBooking.fee}</strong>
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleBookAnother}
+              >
+                Book Another Appointment
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => navigate("/my-appointments")}
+              >
+                View My Appointments
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
