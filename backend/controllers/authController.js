@@ -1,6 +1,6 @@
-const bcrypt = require("bcrypt");
 const User = require("../models/User");
 const generateToken = require("../utils/generateToken");
+const { hashPassword, verifyPassword } = require("../utils/passwordHash");
 
 async function register(req, res, next) {
   try {
@@ -46,7 +46,7 @@ async function register(req, res, next) {
       });
     }
 
-    const hashedPassword = await bcrypt.hash(String(password), 10);
+    const hashedPassword = await hashPassword(String(password));
 
     // Explicitly assign role "patient" regardless of any client-supplied role
     const createdUser = await User.create({
@@ -96,7 +96,7 @@ async function login(req, res, next) {
       });
     }
 
-    const isMatch = await bcrypt.compare(String(password), user.password);
+    const isMatch = await verifyPassword(String(password), user.password);
     if (!isMatch) {
       return res.status(401).json({
         success: false,

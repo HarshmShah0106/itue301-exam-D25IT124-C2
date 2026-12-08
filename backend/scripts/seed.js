@@ -1,9 +1,9 @@
 require("dotenv").config();
-const bcrypt = require("bcrypt");
 const mongoose = require("mongoose");
 const connectDB = require("../config/db");
 const User = require("../models/User");
 const Doctor = require("../models/Doctor");
+const { hashPassword } = require("../utils/passwordHash");
 
 const SAMPLE_DOCTORS = [
   {
@@ -53,7 +53,7 @@ async function seed() {
   const existingDoctorUser = await User.findOne({ email: doctorEmail });
 
   if (!existingDoctorUser) {
-    const hashedPassword = await bcrypt.hash(doctorPassword, 10);
+    const hashedPassword = await hashPassword(doctorPassword);
     await User.create({
       name: "Dr. Aarav Mehta",
       email: doctorEmail,
@@ -72,7 +72,7 @@ async function seed() {
   const existingPatientUser = await User.findOne({ email: patientEmail });
 
   if (!existingPatientUser) {
-    const hashedPassword = await bcrypt.hash(patientPassword, 10);
+    const hashedPassword = await hashPassword(patientPassword);
     await User.create({
       name: "Aanya Sharma",
       email: patientEmail,
