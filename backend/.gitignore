@@ -1,3 +1,18 @@
-node_modules/
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
+!.env.*.example
+
+# Private credentials
+secrets/
+credentials/
+*.pem
+*.key
+
+# Private logs and runtime data
+logs/
 *.log
+
+# Dependencies
+node_modules/

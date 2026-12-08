@@ -1,7 +1,21 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Private credentials
+secrets/
+credentials/
+*.pem
+*.key
+
+# Private logs and runtime data
+logs/
+*.log
+
+# Dependencies and build output
 node_modules/
 dist/
 .vite/
-.env
-.env.local
-*.log
 .DS_Store
