@@ -85,6 +85,25 @@ async function seed() {
     console.log(`Patient account already exists: ${patientEmail}`);
   }
 
+  // Seed admin account idempotently for Phase 4 administration dashboard
+  const adminEmail = process.env.SEED_ADMIN_EMAIL || "admin@medislot.in";
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || "admin123";
+  const existingAdminUser = await User.findOne({ email: adminEmail });
+
+  if (!existingAdminUser) {
+    const hashedPassword = await hashPassword(adminPassword);
+    await User.create({
+      name: "MediSlot Admin",
+      email: adminEmail,
+      password: hashedPassword,
+      phone: "9876500000",
+      role: "admin",
+    });
+    console.log(`Seeded admin account: ${adminEmail}`);
+  } else {
+    console.log(`Admin account already exists: ${adminEmail}`);
+  }
+
   // Seed doctors idempotently by name and link Dr. Aarav Mehta to doctorUser
   for (const doc of SAMPLE_DOCTORS) {
     const exists = await Doctor.findOne({ name: doc.name });
