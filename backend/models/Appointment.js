@@ -1,4 +1,9 @@
 const mongoose = require("mongoose");
+const {
+  ALLOWED_SLOTS,
+  ALLOWED_STATUSES,
+  ALLOWED_VISIT_TYPES,
+} = require("../constants/appointmentConstants");
 
 const appointmentSchema = new mongoose.Schema(
   {
@@ -24,23 +29,23 @@ const appointmentSchema = new mongoose.Schema(
     },
     timeSlot: {
       type: String,
+      enum: ALLOWED_SLOTS,
       required: true,
-      trim: true,
     },
     visitType: {
       type: String,
-      enum: ["in-person", "video"],
+      enum: ALLOWED_VISIT_TYPES,
+      default: "in-person",
+    },
+    fee: {
+      type: Number,
+      min: 0,
       required: true,
     },
     status: {
       type: String,
-      enum: ["booked", "checked-in", "in-consultation", "completed", "cancelled"],
+      enum: ALLOWED_STATUSES,
       default: "booked",
-    },
-    fee: {
-      type: Number,
-      required: true,
-      min: 0,
     },
   },
   {
@@ -48,5 +53,11 @@ const appointmentSchema = new mongoose.Schema(
     collection: "Appointment",
   }
 );
+
+// Index 1: Slot-clash lookup optimization (not unique, since cancelled slots can be rebooked)
+appointmentSchema.index({ doctorId: 1, date: 1, timeSlot: 1 });
+
+// Index 2: Patient appointment history sorted newest first
+appointmentSchema.index({ patientId: 1, date: -1 });
 
 module.exports = mongoose.model("Appointment", appointmentSchema);

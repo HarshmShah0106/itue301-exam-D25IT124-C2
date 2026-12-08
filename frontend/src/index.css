@@ -2012,3 +2012,26 @@ a {
   font-size: 0.88rem;
   font-weight: 500;
 }
+
+/* ==================== Task 4: Doctor Availability Badges ==================== */
+.doctor-availability-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.available-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: #dcfce7;
+  color: #15803d;
+  font-weight: 600;
+  font-size: 0.72rem;
+}
+
+.unavailable-note {
+  font-size: 0.74rem;
+  color: #b91c1c;
+}

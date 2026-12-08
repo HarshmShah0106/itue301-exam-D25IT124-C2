@@ -208,3 +208,58 @@ All **32 automated HTTP checks** against the live Express + MongoDB server passe
 - Doctors (`GET /doctors` 200, doctor `PATCH` 200, patient `PATCH` 403, invalid ID 400, nonexistent 404).
 - Appointments (valid booking 201, invalid `doctorId`/past date/invalid calendar date `2026-02-30`/invalid slot/invalid visitType 400, doctor booking 403, duplicate slot 409, `GET /appointments/my` 200, owner cancel 200, non-owner cancel 403, re-cancel 400, doctor status progression 200, patient status update 403, invalid status transition 400).
 - Global middleware (unknown route 404, malformed JSON 400, `requestLogger` timing output, zero password/stack leaks).
+
+---
+
+## Task 4 – MongoDB Schema Design and Business Rules
+
+### Database Connection & Collection Names
+
+- Connects via Mongoose using `process.env.MONGO_URI` (`mongodb://127.0.0.1:27017/medislot`) before starting Express.
+- Explicit collection names (preventing Mongoose pluralization): `User`, `Doctor`, `Appointment`, all with `{ timestamps: true }`.
+
+### Entity Relationship Diagram
+
+```text
+User (Patient)
+      |
+      | 1 to many
+      |
+Appointment
+      |
+      | many to 1
+      |
+Doctor
+```
+
+### Schemas & Validation Rules
+
+- **`User` (`backend/models/User.js`)**: `name` (required), `email` (required, `unique`, `lowercase`), `password` (required, `select: false`, 3-round cryptographic salting + 10-round bcrypt), `phone` (10-digit `/^\d{10}$/`), `role` (enum `["patient", "doctor", "admin"]`, default `"patient"`).
+- **`Doctor` (`backend/models/Doctor.js`)**: `name` (required), `specialization` (required), `consultationFee` (required, `min: 100`, `max: 5000`), `isAvailable` (default `true`). Updates run with `{ new: true, runValidators: true }`.
+- **`Appointment` (`backend/models/Appointment.js`)**: `appointmentNo` (required, `unique`, `MS*`), `patientId` (`ObjectId` → `User`), `doctorId` (`ObjectId` → `Doctor`), `date` (`Date`, normalized to UTC midnight), `timeSlot` (enum of 8 clinic slots), `visitType` (`in-person` | `video`, default `in-person`), `fee` (`Number`, `min: 0`, calculated server-side), `status` (enum `booked` | `checked-in` | `in-consultation` | `completed` | `cancelled`, default `booked`).
+
+### Compound & Unique Indexes (Verified in MongoDB)
+
+- `User`: `{ email: 1 }` (`unique: true`)
+- `Appointment`:
+  1. `{ appointmentNo: 1 }` (`unique: true`)
+  2. `{ doctorId: 1, date: 1, timeSlot: 1 }` — Optimizes slot-clash lookups (non-unique so cancelled slots can be rebooked).
+  3. `{ patientId: 1, date: -1 }` — Optimizes patient appointment history sorted newest first.
+
+> **Concurrency Note:** The current `Appointment.findOne(...)` followed by `Appointment.create(...)` conflict check prevents sequential double bookings, but an ordinary non-unique compound index does not guarantee protection against simultaneous concurrent requests (race conditions). Distributed concurrency protection is addressed in Task 5.
+
+### Business Rules & Mongoose Error Mapping
+
+- **Booking (`POST /api/v1/appointments`):** Validates input in `validateAppointment`, checks doctor existence & `isAvailable`, normalizes date to `YYYY-MM-DDT00:00:00.000Z`, checks non-cancelled slot conflicts (`status: { $ne: "cancelled" }`), computes fee server-side (`80%` rounded for `video`, `100%` for `in-person`), generates `MS*` `appointmentNo`, and returns `201` with populated `doctorId`.
+- **Cancellation (`PATCH /api/v1/appointments/:id/cancel`):** Owner-only (`403` otherwise), allowed only when `status === "booked"` (`400` otherwise), executed via atomic `findOneAndUpdate`. Cancelled appointments remain in history and their slots become rebookable.
+- **Status Progression (`PATCH /api/v1/appointments/:id/status`):** Doctor-only strict linear transition (`booked → checked-in → in-consultation → completed`) via `NEXT_STATUS` map and atomic `findOneAndUpdate`.
+- **Retrieval (`GET /api/v1/appointments/my`):** Uses `.sort({ date: -1 }).populate("doctorId", "name specialization")`.
+- **Error Mapping (`backend/middleware/errorHandler.js`):** Maps `ValidationError` → `400` with `errors[]`, duplicate key `11000` → `409`, `CastError` → `400`, and unexpected errors → `500` without exposing stack traces.
+
+### Task 4 Verification Results
+
+- **Collections verified:** `["User", "Appointment", "Doctor"]`
+- **Indexes verified:** `User.email` (unique), `Appointment.appointmentNo` (unique), `Appointment.{doctorId:1, date:1, timeSlot:1}`, `Appointment.{patientId:1, date:-1}`
+- **Schema & ErrorHandler tests:** **12 / 12 passed**
+- **Live HTTP API business-rule tests:** **33 / 33 passed**
+- **Frontend production build (`npm run build`):** Passed (`DoctorPanel` remains lazy-loaded)

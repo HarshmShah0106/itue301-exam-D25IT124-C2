@@ -269,14 +269,20 @@ export default function BookAppointmentPage() {
                       </div>
                       <div className="doctor-option-days">
                         {unavailable ? (
-                          <span className="unavailable-pill">Unavailable</span>
+                          <div className="doctor-availability-row">
+                            <span className="unavailable-pill">Unavailable</span>
+                            <span className="unavailable-note">
+                              Currently unavailable for booking
+                            </span>
+                          </div>
                         ) : (
-                          <span>
-                            Available:{" "}
-                            {Array.isArray(doctor.availability)
-                              ? doctor.availability.join(", ")
-                              : "Open"}
-                          </span>
+                          <div className="doctor-availability-row">
+                            <span className="available-pill">Available</span>
+                            {Array.isArray(doctor.availability) &&
+                              doctor.availability.length > 0 && (
+                                <span>{doctor.availability.join(", ")}</span>
+                              )}
+                          </div>
                         )}
                       </div>
                     </button>

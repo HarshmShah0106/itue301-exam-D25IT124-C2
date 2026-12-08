@@ -1,17 +1,8 @@
 const mongoose = require("mongoose");
-
-const ALLOWED_SLOTS = [
-  "09:00",
-  "09:30",
-  "10:00",
-  "10:30",
-  "11:00",
-  "11:30",
-  "12:00",
-  "12:30",
-];
-
-const ALLOWED_VISIT_TYPES = ["in-person", "video"];
+const {
+  ALLOWED_SLOTS,
+  ALLOWED_VISIT_TYPES,
+} = require("../constants/appointmentConstants");
 
 function isRealCalendarDate(dateStr) {
   if (typeof dateStr !== "string") return false;

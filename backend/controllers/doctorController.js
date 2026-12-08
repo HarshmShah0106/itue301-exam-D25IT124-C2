@@ -41,6 +41,7 @@ async function updateDoctorAvailability(req, res, next) {
       { isAvailable: req.body.isAvailable },
       {
         new: true,
+        runValidators: true,
         select: "_id name specialization consultationFee isAvailable",
       }
     );

@@ -279,7 +279,7 @@
           }
         },
         {
-          "name": "Doctor Status Update (200)",
+          "name": "Doctor Status Update: Checked-In (200)",
           "request": {
             "method": "PATCH",
             "header": [
@@ -288,6 +288,57 @@
             ],
             "body": { "mode": "raw", "raw": "{\n  \"status\": \"checked-in\"\n}" },
             "url": "{{baseUrl}}/appointments/{{appointmentId}}/status"
+          }
+        },
+        {
+          "name": "Doctor Status Update: In-Consultation (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"in-consultation\"\n}" },
+            "url": "{{baseUrl}}/appointments/{{appointmentId}}/status"
+          }
+        },
+        {
+          "name": "Doctor Status Update: Completed (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"completed\"\n}" },
+            "url": "{{baseUrl}}/appointments/{{appointmentId}}/status"
+          }
+        },
+        {
+          "name": "Invalid Status Transition (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"booked\"\n}" },
+            "url": "{{baseUrl}}/appointments/{{appointmentId}}/status"
+          }
+        },
+        {
+          "name": "Rebook Cancelled Slot (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{secondPatientToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctorId\": \"{{doctorId}}\",\n  \"date\": \"2026-12-25\",\n  \"timeSlot\": \"09:30\",\n  \"visitType\": \"in-person\"\n}"
+            },
+            "url": "{{baseUrl}}/appointments"
           }
         },
         {
