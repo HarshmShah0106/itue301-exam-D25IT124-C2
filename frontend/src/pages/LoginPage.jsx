@@ -19,10 +19,12 @@ import { useAuth } from "../context/AuthContext";
 import { apiPost } from "../services/api";
 
 export default function LoginPage() {
-  const { user, role, login } = useAuth();
+  const { user, role, login, verifyMfa } = useAuth();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState("login"); // "login" | "register"
+  const [mode, setMode] = useState("login"); // "login" | "register" | "mfa"
+  const [mfaChallengeToken, setMfaChallengeToken] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
 
   // Login form state
   const [email, setEmail] = useState("");
@@ -44,12 +46,13 @@ export default function LoginPage() {
 
   // Redirect already-authenticated users to their respective dashboard
   if (user) {
-    return (
-      <Navigate
-        to={role === "doctor" ? "/doctor" : "/my-appointments"}
-        replace
-      />
-    );
+    const dest =
+      role === "admin"
+        ? "/admin"
+        : role === "doctor"
+        ? "/doctor"
+        : "/my-appointments";
+    return <Navigate to={dest} replace />;
   }
 
   function switchMode(nextMode) {
@@ -117,11 +120,39 @@ export default function LoginPage() {
       return;
     }
 
-    if (result.user.role === "doctor") {
-      navigate("/doctor", { replace: true });
-    } else {
-      navigate("/my-appointments", { replace: true });
+    if (result.mfaRequired) {
+      setMfaChallengeToken(result.mfaChallengeToken);
+      setMode("mfa");
+      return;
     }
+
+    const dest =
+      result.user.role === "admin"
+        ? "/admin"
+        : result.user.role === "doctor"
+        ? "/doctor"
+        : "/my-appointments";
+    navigate(dest, { replace: true });
+  }
+
+  async function handleMfaSubmit(event) {
+    event.preventDefault();
+    if (!mfaCode.trim() || submitting) return;
+    setSubmitting(true);
+    setError("");
+    const result = await verifyMfa(mfaChallengeToken, mfaCode);
+    setSubmitting(false);
+    if (!result.success) {
+      setError(result.error);
+      return;
+    }
+    const dest =
+      result.user.role === "admin"
+        ? "/admin"
+        : result.user.role === "doctor"
+        ? "/doctor"
+        : "/my-appointments";
+    navigate(dest, { replace: true });
   }
 
   async function handleRegisterSubmit(event) {
@@ -293,7 +324,36 @@ export default function LoginPage() {
             </div>
           )}
 
-          {mode === "login" ? (
+          {mode === "mfa" ? (
+            <form onSubmit={handleMfaSubmit} noValidate className="login-form">
+              <div className="form-group">
+                <label htmlFor="mfa-code" className="form-label">
+                  Authenticator or Recovery Code
+                </label>
+                <div className="input-with-icon">
+                  <Lock size={17} className="input-icon" />
+                  <input
+                    id="mfa-code"
+                    type="text"
+                    className="form-input"
+                    placeholder="Enter 6-digit TOTP or recovery code"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                  />
+                </div>
+              </div>
+              <button type="submit" className="btn-primary btn-full" disabled={submitting}>
+                {submitting ? "Verifying…" : "Verify & Sign In"}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-full"
+                onClick={() => switchMode("login")}
+              >
+                Back to Sign In
+              </button>
+            </form>
+          ) : mode === "login" ? (
             <form onSubmit={handleLoginSubmit} noValidate className="login-form">
               <div className="form-group">
                 <label htmlFor="login-email" className="form-label">

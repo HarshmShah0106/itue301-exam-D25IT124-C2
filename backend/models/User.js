@@ -28,6 +28,27 @@ const userSchema = new mongoose.Schema(
       enum: ["patient", "doctor", "admin"],
       default: "patient",
     },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    mfaEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    mfaSecretEncrypted: {
+      type: String,
+      select: false,
+    },
+    mfaRecoveryCodeHashes: {
+      type: [String],
+      select: false,
+      default: [],
+    },
+    lastAcceptedTotpStep: {
+      type: Number,
+      select: false,
+    },
   },
   {
     timestamps: true,

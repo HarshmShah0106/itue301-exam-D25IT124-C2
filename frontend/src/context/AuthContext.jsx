@@ -26,12 +26,33 @@ export function AuthProvider({ children }) {
 
   const role = user?.role ?? null;
 
+  function persistSession(authToken, safeUser) {
+    setUser(safeUser);
+    setToken(authToken);
+    try {
+      localStorage.setItem(
+        AUTH_STORAGE_KEY,
+        JSON.stringify({ user: safeUser, token: authToken })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   async function login(email, password) {
     try {
       const result = await apiPost("/auth/login", {
         email: email.trim(),
         password,
       });
+
+      if (result?.data?.mfaRequired) {
+        return {
+          success: true,
+          mfaRequired: true,
+          mfaChallengeToken: result.data.mfaChallengeToken,
+        };
+      }
 
       const authToken = result?.data?.token;
       const safeUser = result?.data?.user;
@@ -43,23 +64,33 @@ export function AuthProvider({ children }) {
         };
       }
 
-      setUser(safeUser);
-      setToken(authToken);
-
-      try {
-        localStorage.setItem(
-          AUTH_STORAGE_KEY,
-          JSON.stringify({ user: safeUser, token: authToken })
-        );
-      } catch {
-        // Ignore storage errors
-      }
-
+      persistSession(authToken, safeUser);
       return { success: true, user: safeUser };
     } catch (err) {
       return {
         success: false,
         error: err?.message || "Invalid email or password.",
+      };
+    }
+  }
+
+  async function verifyMfa(mfaChallengeToken, code) {
+    try {
+      const result = await apiPost("/auth/mfa/verify-login", {
+        mfaChallengeToken,
+        code: String(code).trim(),
+      });
+      const authToken = result?.data?.token;
+      const safeUser = result?.data?.user;
+      if (!authToken || !safeUser) {
+        return { success: false, error: "MFA verification failed." };
+      }
+      persistSession(authToken, safeUser);
+      return { success: true, user: safeUser };
+    } catch (err) {
+      return {
+        success: false,
+        error: err?.message || "Invalid MFA or recovery code.",
       };
     }
   }
@@ -76,7 +107,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, role, login, logout }}>
+    <AuthContext.Provider value={{ user, token, role, login, verifyMfa, logout }}>
       {children}
     </AuthContext.Provider>
   );

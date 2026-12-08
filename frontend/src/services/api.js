@@ -69,3 +69,7 @@ export function apiPost(endpoint, body, options = {}) {
 export function apiPatch(endpoint, body, options = {}) {
   return request(endpoint, { ...options, method: "PATCH", body });
 }
+
+export function apiDelete(endpoint, options = {}) {
+  return request(endpoint, { ...options, method: "DELETE" });
+}
