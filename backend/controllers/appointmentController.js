@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Appointment = require("../models/Appointment");
 const Doctor = require("../models/Doctor");
+const appointmentEvents = require("../events/appointmentEvents");
 const {
   ALLOWED_STATUSES,
   NEXT_STATUS,
@@ -78,6 +79,14 @@ async function bookAppointment(req, res, next) {
     const populatedAppointment = await Appointment.findById(
       appointment._id
     ).populate("doctorId", "name specialization");
+
+    // Emit non-blocking event only after successful persistence
+    appointmentEvents.emit("appointment-booked", {
+      appointmentNo: appointment.appointmentNo,
+      doctorName: doctor.name,
+      date: appointment.date,
+      timeSlot: appointment.timeSlot,
+    });
 
     return res.status(201).json({
       success: true,

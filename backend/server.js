@@ -9,6 +9,9 @@ const appointmentRoutes = require("./routes/appointmentRoutes");
 const authRoutes = require("./routes/authRoutes");
 const doctorRoutes = require("./routes/doctorRoutes");
 
+// Register asynchronous reminder listener once at startup
+require("./listeners/reminderListener");
+
 const REQUIRED_ENV_VARS = ["MONGO_URI", "JWT_SECRET"];
 
 function validateEnv() {
@@ -43,6 +46,7 @@ app.use(
     },
     methods: ["GET", "POST", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
+    exposedHeaders: ["X-Cache"],
   })
 );
 

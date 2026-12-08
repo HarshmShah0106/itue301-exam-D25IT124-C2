@@ -286,3 +286,53 @@ Doctor
 - **Schema & ErrorHandler tests:** **12 / 12 passed**
 - **Live HTTP API business-rule tests:** **33 / 33 passed**
 - **Frontend production build (`npm run build`):** Passed (`DoctorPanel` remains lazy-loaded)
+
+---
+
+## Task 5 – In-Memory Caching
+
+- **`backend/config/cache.js`**: Configures a single shared `NodeCache` instance with a **60-second TTL** (`stdTTL: 60`, `checkperiod: 30`) so cached entries expire automatically.
+- **Cache Key (`doctors:all`)**: `GET /api/v1/doctors` checks `cache.get("doctors:all")`:
+  - **Cache HIT**: Returns cached plain objects immediately with `X-Cache: HIT` (no MongoDB query).
+  - **Cache MISS**: Queries MongoDB via `Doctor.find(...).lean()`, stores the result under `"doctors:all"`, and returns `X-Cache: MISS`.
+- **Cache Invalidation**: `PATCH /api/v1/doctors/:id` calls `cache.del("doctors:all")` only after a successful MongoDB availability update, ensuring patients never see stale availability while avoiding unnecessary invalidation on failed/unauthorized requests.
+- **CORS**: `backend/server.js` exposes `X-Cache` via `exposedHeaders: ["X-Cache"]`.
+
+## Task 5 – Response-Time Measurements
+
+Provisional timings measured using Node HTTP `fetch` against the live Express + MongoDB backend (`GET /api/v1/doctors`), invalidating via `PATCH /api/v1/doctors/:id` between attempts (repeat in Postman to capture GUI screenshots):
+
+| Attempt | Cache MISS (ms) | Cache HIT (ms) |
+|---|---:|---:|
+| 1 | 3.40 | 2.26 |
+| 2 | 3.87 | 1.88 |
+| 3 | 3.03 | 1.20 |
+| Average | 3.43 | 1.78 |
+
+Cache HIT requests reduced average response time from `3.43 ms` to `1.78 ms` (`48.1%` faster) because they avoid MongoDB queries, though actual improvement depends on the testing environment and dataset size.
+
+## Task 5 – Event-Driven Processing
+
+- **Custom EventEmitter (`backend/events/appointmentEvents.js`)**: Defines `AppointmentEvents extends EventEmitter` and exports a single shared instance.
+- **Non-Blocking Emission (`backend/controllers/appointmentController.js`)**: Emits `"appointment-booked"` with `{ appointmentNo, doctorName, date, timeSlot }` only after `Appointment.create(...)` succeeds; does not `await` reminder processing.
+- **Asynchronous Listener (`backend/listeners/reminderListener.js`)**: Registered once in `backend/server.js`, logs `[REMINDER] start <appointmentNo>`, awaits a 2-second Promise delay, logs `[REMINDER] done <appointmentNo>`, and catches errors internally so reminder failures never crash the server or affect booking responses.
+
+## Task 5 – Scaling Analysis
+
+If MediSlot runs three backend instances behind a load balancer, each instance's in-memory `node-cache` becomes independent and serves inconsistent doctor availability, so it must be replaced with a shared **Redis** cache and coordinated invalidation. Because in-process `EventEmitter` events are local to one process and can be lost on a crash, reminder jobs should be published to a durable message queue such as **RabbitMQ** consumed by independent worker processes. To prevent concurrent double-booking race conditions across instances in the `findOne`-then-`create` flow, enforce a database partial unique index for non-cancelled bookings (`status: { $ne: "cancelled" }`) or an atomic reservation mechanism. Finally, keep all backend instances stateless using shared JWT signing configuration and externalized storage so any instance can serve any request.
+
+*(Note: The single-instance implementation uses `node-cache` and `EventEmitter`; Redis, RabbitMQ, and partial unique indexes are proposed production scaling measures.)*
+
+## Task 5 – Testing Evidence
+
+- **Caching & Timing Verification:** **14 / 14 checks passed** (`X-Cache: MISS` → `HIT` parity, invalidation on `PATCH /doctors/:id`, `403` preserves cache, booking returns `201` in `20.46 ms` without waiting 2 seconds, duplicate `409` does not trigger booking).
+- **Async Listener Log Ordering Verified:**
+  ```text
+  Listener count for appointment-booked: 1
+  [2026-12-08T09:14:45.380Z] [REMINDER] start MS-TEST-ASYNC
+  [2026-12-08T09:14:45.382Z] [POST] [/api/v1/appointments] [201] [18 ms]
+  [2026-12-08T09:14:47.390Z] [REMINDER] done MS-TEST-ASYNC
+  ```
+- **Frontend Production Build (`npm run build`):** Passed (`DoctorPanel-CBvcCRup.js` remains lazy-loaded at `7.69 kB` | `2.36 kB` gzipped).
+- **Postman Collection:** Extended [`MediSlot.postman_collection.json`](MediSlot.postman_collection.json) with folder **Task 5 – Caching and Events**.
+- **Remaining Limitation:** Graphical Postman and Chrome DevTools screenshots were not captured automatically because Chrome remote debugging was not enabled; capture them manually into `screenshots/task5/` if required for the PDF report (`D25IT124_SetB_Report.pdf`).

@@ -201,7 +201,21 @@ export default function BookAppointmentPage() {
         <div className="booking-form-column">
           {/* 1. Doctor Selection */}
           <section className="section-card">
-            <h2 className="section-heading">1. Choose a Specialist</h2>
+            <div className="section-header-row">
+              <h2 className="section-heading">1. Choose a Specialist</h2>
+              <button
+                type="button"
+                className="btn-outline-sm"
+                onClick={() => setRetryDoctors((c) => c + 1)}
+                disabled={doctorsLoading}
+              >
+                <RefreshCw
+                  size={14}
+                  className={doctorsLoading ? "spin" : ""}
+                />
+                <span>Refresh Doctors</span>
+              </button>
+            </div>
 
             {doctorsLoading && (
               <div className="doctor-select-grid">
@@ -545,6 +559,10 @@ export default function BookAppointmentPage() {
               <div className="modal-detail-row">
                 <span>Confirmed Fee</span>
                 <strong>₹{confirmedBooking.fee}</strong>
+              </div>
+              <div className="modal-detail-row">
+                <span>Reminder</span>
+                <strong>Simulated reminder queued asynchronously</strong>
               </div>
             </div>
 
