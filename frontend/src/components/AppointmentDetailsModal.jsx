@@ -1,5 +1,19 @@
-import { useEffect } from "react";
-import { Building2, Calendar, Clock, Info, Video, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Building2,
+  Calendar,
+  Clock,
+  Download,
+  Info,
+  Loader2,
+  RefreshCw,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { useSocket } from "../context/SocketContext";
+import { apiGet } from "../services/api";
 import AppointmentTimeline from "./AppointmentTimeline";
 
 function formatDateDDMMYYYY(dateValue) {
@@ -41,6 +55,78 @@ function getInstructions(status, visitType) {
 }
 
 export default function AppointmentDetailsModal({ appointment, onClose }) {
+  const { token, role } = useAuth();
+  const { socket, connectionStatus } = useSocket();
+  const [waitingRoom, setWaitingRoom] = useState(null);
+  const [wrLoading, setWrLoading] = useState(false);
+  const [downloadingPass, setDownloadingPass] = useState(false);
+
+  async function handleDownloadPass() {
+    if (!appointment || !token || downloadingPass) return;
+    setDownloadingPass(true);
+    try {
+      const apiBase =
+        import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1";
+      const response = await fetch(
+        `${apiBase}/appointments/${appointment._id}/pass`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      if (!response.ok) return;
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `MediSlot-Pass-${appointment.appointmentNo}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingPass(false);
+    }
+  }
+
+  const isActiveQueue =
+    appointment &&
+    role === "patient" &&
+    ["booked", "checked-in", "in-consultation"].includes(appointment.status);
+
+  const fetchWaitingRoom = useCallback(async () => {
+    if (!isActiveQueue || !token) return;
+    setWrLoading(true);
+    try {
+      const res = await apiGet(
+        `/appointments/${appointment._id}/waiting-room`,
+        { token }
+      );
+      setWaitingRoom(res?.data || null);
+    } catch {
+      setWaitingRoom(null);
+    } finally {
+      setWrLoading(false);
+    }
+  }, [isActiveQueue, appointment?._id, token]);
+
+  useEffect(() => {
+    setWaitingRoom(null);
+    if (isActiveQueue) {
+      fetchWaitingRoom();
+    }
+  }, [isActiveQueue, fetchWaitingRoom]);
+
+  useEffect(() => {
+    if (!socket || !isActiveQueue) return;
+    const handler = () => fetchWaitingRoom();
+    socket.on("appointment:status-changed", handler);
+    socket.on("queue:updated", handler);
+    return () => {
+      socket.off("appointment:status-changed", handler);
+      socket.off("queue:updated", handler);
+    };
+  }, [socket, isActiveQueue, fetchWaitingRoom]);
+
   useEffect(() => {
     if (!appointment) return;
     function onKeyDown(e) {
@@ -157,6 +243,65 @@ export default function AppointmentDetailsModal({ appointment, onClose }) {
           </div>
         </div>
 
+        {/* Virtual Waiting Room (for active patient appointments) */}
+        {isActiveQueue && (
+          <div className="waiting-room-box">
+            <div className="waiting-room-header">
+              <span className="detail-with-icon">
+                <Users size={15} />
+                <strong>Virtual Waiting Room</strong>
+              </span>
+              <button
+                type="button"
+                className="btn-outline-sm"
+                onClick={fetchWaitingRoom}
+                disabled={wrLoading}
+              >
+                <RefreshCw size={12} className={wrLoading ? "spin" : ""} />
+                <span>Refresh</span>
+              </button>
+            </div>
+            {waitingRoom ? (
+              <div className="waiting-room-grid">
+                <div>
+                  <span>Queue Position</span>
+                  <strong>
+                    {waitingRoom.consultationReady
+                      ? "In Consultation"
+                      : waitingRoom.queuePosition !== null
+                      ? `#${waitingRoom.queuePosition}`
+                      : "N/A"}
+                  </strong>
+                </div>
+                <div>
+                  <span>Patients Ahead</span>
+                  <strong>
+                    {waitingRoom.patientsAhead !== null
+                      ? waitingRoom.patientsAhead
+                      : "N/A"}
+                  </strong>
+                </div>
+                <div>
+                  <span>Estimated Wait</span>
+                  <strong>{waitingRoom.estimatedWaitLabel}</strong>
+                </div>
+                <div>
+                  <span>Live Sync</span>
+                  <strong>
+                    {connectionStatus === "connected"
+                      ? "Socket Connected"
+                      : "Manual Refresh"}
+                  </strong>
+                </div>
+              </div>
+            ) : (
+              <p className="history-empty">
+                {wrLoading ? "Loading queue status…" : "Queue details unavailable."}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Instructions */}
         <div className="instructions-box">
           <Info size={16} className="instructions-icon" />
@@ -186,6 +331,21 @@ export default function AppointmentDetailsModal({ appointment, onClose }) {
         </div>
 
         <div className="modal-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleDownloadPass}
+            disabled={downloadingPass}
+          >
+            {downloadingPass ? (
+              <Loader2 size={16} className="spin" />
+            ) : (
+              <Download size={16} />
+            )}
+            <span>
+              {downloadingPass ? "Generating PDF…" : "Download Appointment Pass"}
+            </span>
+          </button>
           <button type="button" className="btn-primary" onClick={onClose}>
             Close
           </button>

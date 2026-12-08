@@ -70,6 +70,29 @@ const appointmentSchema = new mongoose.Schema(
       type: [statusHistoryEntrySchema],
       default: [],
     },
+    rescheduleHistory: {
+      type: [
+        new mongoose.Schema(
+          {
+            previousDate: { type: Date, required: true },
+            previousTimeSlot: { type: String, required: true },
+            newDate: { type: Date, required: true },
+            newTimeSlot: { type: String, required: true },
+            rescheduledAt: { type: Date, required: true },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    qrTokenHash: {
+      type: String,
+      select: false,
+    },
+    qrTokenExpiresAt: {
+      type: Date,
+      select: false,
+    },
   },
   {
     timestamps: true,

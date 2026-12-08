@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -10,8 +10,10 @@ import {
   ClipboardCheck,
   Clock,
   Eye,
+  LayoutList,
   Loader2,
   Play,
+  QrCode,
   RefreshCw,
   Stethoscope,
   UserCheck,
@@ -19,8 +21,13 @@ import {
 } from "lucide-react";
 import AppointmentAnalytics from "../components/AppointmentAnalytics";
 import AppointmentDetailsModal from "../components/AppointmentDetailsModal";
+import QrCheckInModal from "../components/QrCheckInModal";
 import { useAuth } from "../context/AuthContext";
 import { apiGet, apiPatch } from "../services/api";
+
+const AppointmentCalendar = lazy(() =>
+  import("../components/AppointmentCalendar")
+);
 
 const WORKFLOW_COLUMNS = [
   {
@@ -91,6 +98,8 @@ export default function DoctorPanel() {
   const [updatingDoctorId, setUpdatingDoctorId] = useState("");
   const [updatingApptId, setUpdatingApptId] = useState("");
   const [mobileTab, setMobileTab] = useState("booked");
+  const [viewMode, setViewMode] = useState("list"); // "list" | "calendar"
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [selectedAppointment, setSelectedAppointment] = useState(null);
   const [feedback, setFeedback] = useState(null);
 
@@ -302,15 +311,25 @@ export default function DoctorPanel() {
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => loadDashboard()}
-          disabled={loading}
-        >
-          <RefreshCw size={16} className={loading ? "spin" : ""} />
-          <span>Refresh Queue</span>
-        </button>
+        <div className="header-actions-group">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setQrModalOpen(true)}
+          >
+            <QrCode size={16} />
+            <span>Scan Appointment QR</span>
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => loadDashboard()}
+            disabled={loading}
+          >
+            <RefreshCw size={16} className={loading ? "spin" : ""} />
+            <span>Refresh Queue</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -415,68 +434,115 @@ export default function DoctorPanel() {
         <AppointmentAnalytics appointments={appointments} />
       )}
 
-      {/* Consultation Workflow (Desktop Kanban / Mobile Tabs) */}
+      {/* Consultation Workflow (Desktop Kanban / Mobile Tabs / Calendar View) */}
       {!loading && !error && (
         <section className="section-card workflow-section">
           <div className="section-header-row">
             <h2 className="section-heading">Patient Consultation Workflow</h2>
-            <span className="placeholder-tag">
-              {appointments.length} Assigned Appointments
-            </span>
-          </div>
-
-          {/* Mobile status tabs */}
-          <div className="mobile-workflow-tabs" role="tablist">
-            {WORKFLOW_COLUMNS.map((col) => {
-              const count = appointments.filter(
-                (a) => a.status === col.key
-              ).length;
-              return (
+            <div className="header-actions-group">
+              <div className="view-toggle" role="group" aria-label="View mode">
                 <button
-                  key={col.key}
                   type="button"
-                  role="tab"
-                  aria-selected={mobileTab === col.key}
-                  className={`mobile-tab-btn ${
-                    mobileTab === col.key ? "mobile-tab-active" : ""
+                  className={`view-toggle-btn ${
+                    viewMode === "list" ? "view-toggle-active" : ""
                   }`}
-                  onClick={() => setMobileTab(col.key)}
+                  onClick={() => setViewMode("list")}
                 >
-                  {col.label} ({count})
+                  <LayoutList size={15} />
+                  <span>List View</span>
                 </button>
-              );
-            })}
-          </div>
-
-          {/* Desktop 5-column Kanban */}
-          <div className="kanban-board">
-            {WORKFLOW_COLUMNS.map((col) => {
-              const colItems = appointments.filter(
-                (a) => a.status === col.key
-              );
-              return (
-                <div
-                  key={col.key}
-                  className={`kanban-column ${
-                    mobileTab === col.key ? "kanban-column-mobile-active" : ""
+                <button
+                  type="button"
+                  className={`view-toggle-btn ${
+                    viewMode === "calendar" ? "view-toggle-active" : ""
                   }`}
+                  onClick={() => setViewMode("calendar")}
                 >
-                  <div className="kanban-column-header">
-                    <span>{col.label}</span>
-                    <span className="kanban-count">{colItems.length}</span>
-                  </div>
-
-                  <div className="kanban-column-body">
-                    {colItems.length === 0 ? (
-                      <div className="kanban-empty">No {col.label} visits</div>
-                    ) : (
-                      colItems.map((appt) => renderWorkflowCard(appt, col))
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                  <Calendar size={15} />
+                  <span>Calendar View</span>
+                </button>
+              </div>
+              <span className="placeholder-tag">
+                {appointments.length} Assigned Appointments
+              </span>
+            </div>
           </div>
+
+          {viewMode === "calendar" ? (
+            <Suspense
+              fallback={
+                <div className="suspense-fallback-card">
+                  <Loader2 size={24} className="spin suspense-spinner" />
+                  <p className="suspense-text">Loading calendar view…</p>
+                </div>
+              }
+            >
+              <AppointmentCalendar
+                appointments={appointments}
+                isDoctorView
+                onSelectAppointment={(appt) => setSelectedAppointment(appt)}
+              />
+            </Suspense>
+          ) : (
+            <>
+              {/* Mobile status tabs */}
+              <div className="mobile-workflow-tabs" role="tablist">
+                {WORKFLOW_COLUMNS.map((col) => {
+                  const count = appointments.filter(
+                    (a) => a.status === col.key
+                  ).length;
+                  return (
+                    <button
+                      key={col.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={mobileTab === col.key}
+                      className={`mobile-tab-btn ${
+                        mobileTab === col.key ? "mobile-tab-active" : ""
+                      }`}
+                      onClick={() => setMobileTab(col.key)}
+                    >
+                      {col.label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Desktop 5-column Kanban */}
+              <div className="kanban-board">
+                {WORKFLOW_COLUMNS.map((col) => {
+                  const colItems = appointments.filter(
+                    (a) => a.status === col.key
+                  );
+                  return (
+                    <div
+                      key={col.key}
+                      className={`kanban-column ${
+                        mobileTab === col.key
+                          ? "kanban-column-mobile-active"
+                          : ""
+                      }`}
+                    >
+                      <div className="kanban-column-header">
+                        <span>{col.label}</span>
+                        <span className="kanban-count">{colItems.length}</span>
+                      </div>
+
+                      <div className="kanban-column-body">
+                        {colItems.length === 0 ? (
+                          <div className="kanban-empty">
+                            No {col.label} visits
+                          </div>
+                        ) : (
+                          colItems.map((appt) => renderWorkflowCard(appt, col))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </section>
       )}
 
@@ -535,6 +601,25 @@ export default function DoctorPanel() {
       <AppointmentDetailsModal
         appointment={selectedAppointment}
         onClose={() => setSelectedAppointment(null)}
+      />
+
+      <QrCheckInModal
+        open={qrModalOpen}
+        token={token}
+        onClose={() => setQrModalOpen(false)}
+        onUnauthorized={handleUnauthorized}
+        onSuccess={(updated) => {
+          setAppointments((prev) =>
+            prev.map((a) =>
+              a._id === updated._id ? { ...a, ...updated } : a
+            )
+          );
+          setQrModalOpen(false);
+          setFeedback({
+            type: "success",
+            message: `Patient checked in via QR for #${updated.appointmentNo}.`,
+          });
+        }}
       />
     </main>
   );
